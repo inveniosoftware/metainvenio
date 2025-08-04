@@ -488,3 +488,328 @@ class TestSynchronizer:
         assert "random-team" in captured.out
         assert "legacy-project-team" in captured.out
         assert "not one of the organization teams" in captured.out or "unexpected team" in captured.out
+
+    # Branch and Tag Protection Tests
+    @patch('metainvenio.github_client.Github')
+    def test_sync_repositories_branch_protection_up_to_date(self, mock_github, repo_settings_file, capfd) -> None:
+        """Test repository sync when branch protection rules are up-to-date."""
+        # Setup mock PyGithub
+        mock_org = Mock()
+        mock_github.return_value.get_organization.return_value = mock_org
+        
+        # Mock repository
+        mock_repo = Mock()
+        mock_repo.name = "testrepo"
+        mock_repo.description = "Test repository with custom settings"
+        mock_repo.has_issues = True
+        mock_repo.has_wiki = False
+        mock_repo.allow_merge_commit = False
+        mock_repo.allow_rebase_merge = True
+        mock_repo.allow_squash_merge = True
+        mock_repo.default_branch = "master"
+        mock_repo.get_teams.return_value = []
+        mock_repo.get_collaborators.return_value = []
+        
+        # Mock branches with correct protection (master, v1.0 from repo_settings_file)
+        mock_master_branch = Mock()
+        mock_master_branch.name = "master"
+        mock_master_protection = Mock()
+        mock_master_protection.required_pull_request_reviews = Mock()
+        mock_master_protection.required_pull_request_reviews.required_approving_review_count = 1
+        mock_master_protection.enforce_admins = True
+        mock_master_protection.required_status_checks = None
+        mock_master_protection.restrictions = None
+        mock_master_branch.get_protection.return_value = mock_master_protection
+        
+        mock_v1_branch = Mock()
+        mock_v1_branch.name = "v1.0"
+        mock_v1_protection = Mock()
+        mock_v1_protection.required_pull_request_reviews = Mock()
+        mock_v1_protection.required_pull_request_reviews.required_approving_review_count = 1
+        mock_v1_protection.enforce_admins = True
+        mock_v1_protection.required_status_checks = None
+        mock_v1_protection.restrictions = None
+        mock_v1_branch.get_protection.return_value = mock_v1_protection
+        
+        mock_repo.get_branch.side_effect = lambda name: {
+            "master": mock_master_branch,
+            "v1.0": mock_v1_branch
+        }[name]
+        
+        mock_org.get_repos.return_value = [mock_repo]
+        mock_org.get_repo.return_value = mock_repo
+        
+        sync = Synchronizer(repo_settings_file, "fake_token", dry_run=True)
+        sync.sync_repositories()
+        
+        # Verify no branch protection updates were called
+        mock_master_branch.edit_protection.assert_not_called()
+        mock_v1_branch.edit_protection.assert_not_called()
+
+    @patch('metainvenio.github_client.Github')
+    def test_sync_repositories_branch_protection_needs_update(self, mock_github, repo_settings_file, capfd) -> None:
+        """Test repository sync when branch protection rules need to be updated."""
+        # Setup mock PyGithub
+        mock_org = Mock()
+        mock_github.return_value.get_organization.return_value = mock_org
+        
+        # Mock repository
+        mock_repo = Mock()
+        mock_repo.name = "testrepo"
+        mock_repo.description = "Test repository with custom settings"
+        mock_repo.has_issues = True
+        mock_repo.has_wiki = False
+        mock_repo.allow_merge_commit = False
+        mock_repo.allow_rebase_merge = True
+        mock_repo.allow_squash_merge = True
+        mock_repo.default_branch = "master"
+        mock_repo.get_teams.return_value = []
+        mock_repo.get_collaborators.return_value = []
+        
+        # Mock branches with INCORRECT protection
+        mock_master_branch = Mock()
+        mock_master_branch.name = "master"
+        mock_master_branch.get_protection.side_effect = Exception("Branch is not protected")  # No protection
+        
+        mock_v1_branch = Mock()
+        mock_v1_branch.name = "v1.0"
+        mock_v1_protection = Mock()
+        mock_v1_protection.required_pull_request_reviews = None  # Wrong - should require PR reviews
+        mock_v1_protection.enforce_admins = False  # Wrong - should be True
+        mock_v1_protection.required_status_checks = None
+        mock_v1_protection.restrictions = None
+        mock_v1_branch.get_protection.return_value = mock_v1_protection
+        
+        mock_repo.get_branch.side_effect = lambda name: {
+            "master": mock_master_branch,
+            "v1.0": mock_v1_branch
+        }[name]
+        
+        mock_org.get_repos.return_value = [mock_repo]
+        mock_org.get_repo.return_value = mock_repo
+        
+        sync = Synchronizer(repo_settings_file, "fake_token", dry_run=True)
+        sync.sync_repositories()
+        
+        # In dry-run mode, protection updates should not be called
+        mock_master_branch.edit_protection.assert_not_called()
+        mock_v1_branch.edit_protection.assert_not_called()
+
+    @patch('metainvenio.github_client.Github')
+    def test_sync_repositories_branch_protection_actual_update_when_not_dry_run(self, mock_github, repo_settings_file) -> None:
+        """Test repository sync actually updates branch protection when not in dry-run mode."""
+        # Setup mock PyGithub
+        mock_org = Mock()
+        mock_github.return_value.get_organization.return_value = mock_org
+        
+        # Mock repository
+        mock_repo = Mock()
+        mock_repo.name = "testrepo"
+        mock_repo.description = "Test repository with custom settings"
+        mock_repo.has_issues = True
+        mock_repo.has_wiki = False
+        mock_repo.allow_merge_commit = False
+        mock_repo.allow_rebase_merge = True
+        mock_repo.allow_squash_merge = True
+        mock_repo.default_branch = "master"
+        mock_repo.get_teams.return_value = []
+        mock_repo.get_collaborators.return_value = []
+        
+        # Mock branches with no protection
+        mock_master_branch = Mock()
+        mock_master_branch.name = "master"
+        mock_master_branch.get_protection.side_effect = Exception("Branch is not protected")
+        
+        mock_v1_branch = Mock()
+        mock_v1_branch.name = "v1.0"
+        mock_v1_branch.get_protection.side_effect = Exception("Branch is not protected")
+        
+        mock_repo.get_branch.side_effect = lambda name: {
+            "master": mock_master_branch,
+            "v1.0": mock_v1_branch
+        }[name]
+        
+        mock_org.get_repos.return_value = [mock_repo]
+        mock_org.get_repo.return_value = mock_repo
+        
+        sync = Synchronizer(repo_settings_file, "fake_token", dry_run=False)  # Not dry-run
+        sync.sync_repositories()
+        
+        # Verify branch protection was actually set
+        expected_protection = {
+            "required_pull_request_reviews": {"required_approving_review_count": 1},
+            "enforce_admins": True,
+            "required_status_checks": None,
+            "restrictions": None
+        }
+        mock_master_branch.edit_protection.assert_called_once_with(**expected_protection)
+        mock_v1_branch.edit_protection.assert_called_once_with(**expected_protection)
+
+    @patch('metainvenio.github_client.Github')
+    def test_sync_repositories_default_branch_protection(self, mock_github, default_settings_file) -> None:
+        """Test repository sync applies branch protection to default branch when using default settings."""
+        # Setup mock PyGithub
+        mock_org = Mock()
+        mock_github.return_value.get_organization.return_value = mock_org
+        
+        # Mock repository using default branch (master)
+        mock_repo = Mock()
+        mock_repo.name = "default-repo"
+        mock_repo.description = "Repository using all default settings"
+        mock_repo.has_issues = True
+        mock_repo.has_wiki = False
+        mock_repo.allow_merge_commit = False
+        mock_repo.allow_rebase_merge = True
+        mock_repo.allow_squash_merge = True
+        mock_repo.default_branch = "master"  # Default branch
+        mock_repo.get_teams.return_value = []
+        mock_repo.get_collaborators.return_value = []
+        
+        # Mock default branch (main from default_settings_file) with no protection
+        mock_main_branch = Mock()
+        mock_main_branch.name = "main"
+        mock_main_branch.get_protection.side_effect = Exception("Branch is not protected")
+        
+        mock_repo.get_branch.return_value = mock_main_branch
+        
+        mock_org.get_repos.return_value = [mock_repo]
+        mock_org.get_repo.return_value = mock_repo
+        
+        sync = Synchronizer(default_settings_file, "fake_token", dry_run=False)  # Not dry-run
+        sync.sync_repositories()
+        
+        # Verify branch protection was set on the single branch defined in config
+        expected_protection = {
+            "required_pull_request_reviews": {"required_approving_review_count": 1},
+            "enforce_admins": True,
+            "required_status_checks": None,
+            "restrictions": None
+        }
+        mock_main_branch.edit_protection.assert_called_once_with(**expected_protection)
+
+    @patch('metainvenio.github_client.Github')
+    def test_sync_repositories_tag_protection_up_to_date(self, mock_github, repo_settings_file, capfd) -> None:
+        """Test repository sync when tag protection rules are up-to-date."""
+        # Setup mock PyGithub
+        mock_org = Mock()
+        mock_github.return_value.get_organization.return_value = mock_org
+        
+        # Mock repository
+        mock_repo = Mock()
+        mock_repo.name = "testrepo"
+        mock_repo.description = "Test repository with custom settings"
+        mock_repo.has_issues = True
+        mock_repo.has_wiki = False
+        mock_repo.allow_merge_commit = False
+        mock_repo.allow_rebase_merge = True
+        mock_repo.allow_squash_merge = True
+        mock_repo.default_branch = "master"
+        mock_repo.get_teams.return_value = []
+        mock_repo.get_collaborators.return_value = []
+        
+        # Mock tag protection rules (only maintainers can push tags)
+        mock_tag_protection = Mock()
+        mock_tag_protection.pattern = "*"  # All tags
+        mock_tag_protection.required_status_checks = None
+        mock_tag_protection.required_pull_request_reviews = None
+        # Mock restrictions that only allow maintainers
+        mock_restrictions = Mock()
+        mock_maintainers_team = Mock()
+        mock_maintainers_team.name = "maintainers"
+        mock_restrictions.teams = [mock_maintainers_team]
+        mock_restrictions.users = []
+        mock_tag_protection.restrictions = mock_restrictions
+        
+        mock_repo.get_tag_protection.return_value = [mock_tag_protection]
+        
+        mock_org.get_repos.return_value = [mock_repo]
+        mock_org.get_repo.return_value = mock_repo
+        
+        sync = Synchronizer(repo_settings_file, "fake_token", dry_run=True)
+        sync.sync_repositories()
+        
+        # Verify no tag protection updates were called
+        mock_repo.create_tag_protection.assert_not_called()
+
+    @patch('metainvenio.github_client.Github')
+    def test_sync_repositories_tag_protection_needs_update(self, mock_github, repo_settings_file, capfd) -> None:
+        """Test repository sync when tag protection rules need to be updated."""
+        # Setup mock PyGithub
+        mock_org = Mock()
+        mock_github.return_value.get_organization.return_value = mock_org
+        
+        # Mock repository
+        mock_repo = Mock()
+        mock_repo.name = "testrepo"
+        mock_repo.description = "Test repository with custom settings"
+        mock_repo.has_issues = True
+        mock_repo.has_wiki = False
+        mock_repo.allow_merge_commit = False
+        mock_repo.allow_rebase_merge = True
+        mock_repo.allow_squash_merge = True
+        mock_repo.default_branch = "master"
+        mock_repo.get_teams.return_value = []
+        mock_repo.get_collaborators.return_value = []
+        
+        # Mock NO tag protection (needs to be created)
+        mock_repo.get_tag_protection.return_value = []
+        
+        # Mock maintainers team for restrictions
+        mock_maintainers_team = Mock()
+        mock_maintainers_team.name = "maintainers"
+        mock_org.get_team_by_slug.return_value = mock_maintainers_team
+        
+        mock_org.get_repos.return_value = [mock_repo]
+        mock_org.get_repo.return_value = mock_repo
+        
+        sync = Synchronizer(repo_settings_file, "fake_token", dry_run=True)
+        sync.sync_repositories()
+        
+        # In dry-run mode, tag protection creation should not be called
+        mock_repo.create_tag_protection.assert_not_called()
+
+    @patch('metainvenio.github_client.Github')
+    def test_sync_repositories_tag_protection_actual_update_when_not_dry_run(self, mock_github, repo_settings_file) -> None:
+        """Test repository sync actually updates tag protection when not in dry-run mode."""
+        # Setup mock PyGithub
+        mock_org = Mock()
+        mock_github.return_value.get_organization.return_value = mock_org
+        
+        # Mock repository
+        mock_repo = Mock()
+        mock_repo.name = "testrepo"
+        mock_repo.description = "Test repository with custom settings"
+        mock_repo.has_issues = True
+        mock_repo.has_wiki = False
+        mock_repo.allow_merge_commit = False
+        mock_repo.allow_rebase_merge = True
+        mock_repo.allow_squash_merge = True
+        mock_repo.default_branch = "master"
+        mock_repo.get_teams.return_value = []
+        mock_repo.get_collaborators.return_value = []
+        
+        # Mock NO tag protection (needs to be created)
+        mock_repo.get_tag_protection.return_value = []
+        
+        # Mock maintainers team for restrictions
+        mock_maintainers_team = Mock()
+        mock_maintainers_team.name = "maintainers"
+        mock_org.get_team_by_slug.return_value = mock_maintainers_team
+        
+        mock_org.get_repos.return_value = [mock_repo]
+        mock_org.get_repo.return_value = mock_repo
+        
+        sync = Synchronizer(repo_settings_file, "fake_token", dry_run=False)  # Not dry-run
+        sync.sync_repositories()
+        
+        # Verify tag protection was actually created
+        expected_tag_protection = {
+            "pattern": "*",
+            "required_status_checks": None,
+            "required_pull_request_reviews": None,
+            "restrictions": {
+                "teams": [mock_maintainers_team],
+                "users": []
+            }
+        }
+        mock_repo.create_tag_protection.assert_called_once_with(**expected_tag_protection)

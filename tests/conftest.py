@@ -296,3 +296,86 @@ def default_repo_settings():
         "allow_squash_merge": True,
         "default_branch": "master"
     }
+
+
+@pytest.fixture
+def mock_branch_protection_up_to_date():
+    """Mock branch protection that matches expected configuration."""
+    def get_branch_protection(repo_name: str, branch_name: str):
+        return {
+            "required_pull_request_reviews": {"required_approving_review_count": 1},
+            "enforce_admins": True,
+            "required_status_checks": None,
+            "restrictions": None
+        }
+    return get_branch_protection
+
+
+@pytest.fixture
+def mock_branch_protection_needs_update():
+    """Mock branch protection that needs updating."""
+    def get_branch_protection(repo_name: str, branch_name: str):
+        return {
+            "required_pull_request_reviews": None,
+            "enforce_admins": False,
+            "required_status_checks": None,
+            "restrictions": None
+        }
+    return get_branch_protection
+
+
+@pytest.fixture
+def mock_branch_protection_none():
+    """Mock branch protection that returns None (no protection)."""
+    def get_branch_protection(repo_name: str, branch_name: str):
+        return None
+    return get_branch_protection
+
+
+@pytest.fixture
+def mock_tag_protection_up_to_date():
+    """Mock tag protection that matches expected configuration."""
+    def get_tag_protection(repo_name: str):
+        return [{
+            "pattern": "*",
+            "required_status_checks": None,
+            "required_pull_request_reviews": None,
+            "restrictions": {
+                "teams": ["maintainers"],
+                "users": []
+            }
+        }]
+    return get_tag_protection
+
+
+@pytest.fixture
+def mock_tag_protection_empty():
+    """Mock tag protection that returns empty (no protection)."""
+    def get_tag_protection(repo_name: str):
+        return []
+    return get_tag_protection
+
+
+@pytest.fixture
+def expected_branch_protection():
+    """Expected branch protection configuration."""
+    return {
+        "required_pull_request_reviews": {"required_approving_review_count": 1},
+        "enforce_admins": True,
+        "required_status_checks": None,
+        "restrictions": None
+    }
+
+
+@pytest.fixture
+def expected_tag_protection():
+    """Expected tag protection configuration."""
+    return {
+        "pattern": "*",
+        "required_status_checks": None,
+        "required_pull_request_reviews": None,
+        "restrictions": {
+            "teams": ["maintainers"],
+            "users": []
+        }
+    }

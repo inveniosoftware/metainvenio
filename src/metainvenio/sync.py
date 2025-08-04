@@ -1,6 +1,8 @@
 """Business logic layer for synchronizing GitHub organizations and repositories."""
 
+import yaml
 from typing import Dict, List, Any
+from metainvenio.github_client import GitHubClient
 
 
 class Synchronizer:
@@ -14,19 +16,75 @@ class Synchronizer:
             github_token: GitHub API token
             dry_run: If True, only show what would be changed without applying
         """
-        pass
+        self.config_path = config_path
+        self.github_token = github_token
+        self.dry_run = dry_run
+        self.config = self._load_config()
+        self._validate_config(self.config)
+        
+        # Extract organization name (assumes single org for now)
+        self.org_name = list(self.config['orgs'].keys())[0]
+        self.github_client = GitHubClient(github_token, self.org_name)
 
     def sync_all(self) -> None:
         """Synchronize all teams and repositories according to configuration."""
-        pass
+        self.sync_teams()
+        self.sync_repositories()
 
     def sync_teams(self) -> None:
         """Synchronize organization teams with configuration."""
-        pass
+        org_config = self.config['orgs'][self.org_name]
+        expected_teams = org_config.get('teams', [])
+        
+        # Get current teams from GitHub
+        github_teams = self.github_client.get_organization_teams()
+        github_team_names = [team['name'] for team in github_teams]
+        
+        # Check for missing teams
+        for team_name in expected_teams:
+            if team_name not in github_team_names:
+                print(f"WARNING: Team '{team_name}' not found in GitHub organization '{self.org_name}'")
+        
+        # Check for extra teams
+        for github_team in github_teams:
+            if github_team['name'] not in expected_teams:
+                print(f"WARNING: Team '{github_team['name']}' found in GitHub but not in configuration")
 
     def sync_repositories(self) -> None:
         """Synchronize all repositories settings and permissions."""
-        pass
+        org_config = self.config['orgs'][self.org_name]
+        expected_repos = org_config.get('repositories', {})
+        
+        # Get current repositories from GitHub
+        github_repos = self.github_client.get_organization_repositories()
+        github_repo_names = [repo['name'] for repo in github_repos]
+        
+        # Default settings
+        default_settings = {
+            "has_issues": True,
+            "has_wiki": False,
+            "allow_merge_commit": False,
+            "allow_rebase_merge": True,
+            "allow_squash_merge": True,
+            "default_branch": "master"
+        }
+        
+        # Sync each expected repository
+        for repo_name, repo_config in expected_repos.items():
+            if repo_name not in github_repo_names:
+                print(f"WARNING: Repository '{repo_name}' not found in GitHub organization '{self.org_name}'")
+                continue
+                
+            self._sync_repository_settings(repo_name, repo_config, default_settings)
+            self._sync_repository_teams(repo_name, org_config.get('teams', []))
+            self._sync_repository_collaborators(repo_name, repo_config)
+            self._sync_repository_branch_protection(repo_name, repo_config, default_settings)
+            self._sync_repository_tag_protection(repo_name)
+        
+        # Check for extra repositories
+        for github_repo in github_repos:
+            if github_repo['name'] not in expected_repos:
+                print(f"WARNING: Repository '{github_repo['name']}' found in GitHub but not in configuration")
 
     def _load_config(self) -> Dict[str, Any]:
         """Load and parse the repositories.yaml configuration file.
@@ -34,7 +92,8 @@ class Synchronizer:
         Returns:
             Parsed configuration dictionary
         """
-        pass
+        with open(self.config_path, 'r') as f:
+            return yaml.safe_load(f)
 
     def _validate_config(self, config: Dict[str, Any]) -> None:
         """Validate the configuration file structure.
@@ -45,4 +104,174 @@ class Synchronizer:
         Raises:
             ValueError: If configuration is invalid
         """
-        pass
+        if 'orgs' not in config:
+            raise ValueError("Configuration must contain 'orgs' key")
+        
+        if not isinstance(config['orgs'], dict):
+            raise ValueError("'orgs' must be a dictionary")
+        
+        if len(config['orgs']) == 0:
+            raise ValueError("At least one organization must be specified")
+        
+        # For now, we only support single organization
+        if len(config['orgs']) > 1:
+            raise ValueError("Multiple organizations not yet supported")
+
+    def _sync_repository_settings(self, repo_name: str, repo_config: Dict[str, Any], default_settings: Dict[str, Any]) -> None:
+        """Sync repository settings.
+        
+        Args:
+            repo_name: Name of the repository
+            repo_config: Repository configuration from YAML
+            default_settings: Default repository settings
+        """
+        # Merge default settings with repo-specific overrides
+        expected_settings = default_settings.copy()
+        for key in default_settings.keys():
+            if key in repo_config:
+                expected_settings[key] = repo_config[key]
+        
+        # Add description
+        if 'description' in repo_config:
+            expected_settings['description'] = repo_config['description']
+        
+        # Get current settings
+        current_settings = self.github_client.get_repository_settings(repo_name)
+        
+        # Check what needs to be updated
+        updates = {}
+        for key, expected_value in expected_settings.items():
+            if key in current_settings and current_settings[key] != expected_value:
+                updates[key] = expected_value
+        
+        if updates:
+            if self.dry_run:
+                print(f"[DRY-RUN] Would update repository '{repo_name}' settings: {updates}")
+            else:
+                print(f"Updating repository '{repo_name}' settings: {updates}")
+                self.github_client.update_repository_settings(repo_name, updates)
+    
+    def _sync_repository_teams(self, repo_name: str, expected_teams: List[str]) -> None:
+        """Sync repository team access.
+        
+        Args:
+            repo_name: Name of the repository
+            expected_teams: List of expected team names
+        """
+        # Get current teams
+        current_teams = self.github_client.get_repository_teams(repo_name)
+        current_team_names = [team['name'] for team in current_teams]
+        
+        # Expected team permissions
+        team_permissions = {
+            "architects": "admin",
+            "maintainers": "maintain",
+            "developers": "read"
+        }
+        
+        # Add missing teams
+        for team_name in expected_teams:
+            if team_name not in current_team_names:
+                permission = team_permissions.get(team_name, "read")
+                if self.dry_run:
+                    print(f"[DRY-RUN] Would add team '{team_name}' to repository '{repo_name}' with '{permission}' permission")
+                else:
+                    print(f"Adding team '{team_name}' to repository '{repo_name}' with '{permission}' permission")
+                    self.github_client.set_repository_team_access(repo_name, team_name, permission)
+        
+        # Check for extra teams (warn only)
+        for current_team in current_teams:
+            if current_team['name'] not in expected_teams:
+                print(f"WARNING: Repository '{repo_name}' has extra team '{current_team['name']}' with '{current_team['permission']}' permission")
+    
+    def _sync_repository_collaborators(self, repo_name: str, repo_config: Dict[str, Any]) -> None:
+        """Sync repository individual collaborators.
+        
+        Args:
+            repo_name: Name of the repository
+            repo_config: Repository configuration from YAML
+        """
+        expected_maintainers = repo_config.get('maintainers', [])
+        
+        # Get current collaborators
+        current_collaborators = self.github_client.get_repository_collaborators(repo_name)
+        current_maintainer_logins = [
+            collab['login'] for collab in current_collaborators 
+            if collab.get('permissions', {}).get('maintain', False)
+        ]
+        
+        # Add missing maintainers
+        for maintainer in expected_maintainers:
+            if maintainer not in current_maintainer_logins:
+                if self.dry_run:
+                    print(f"[DRY-RUN] Would add '{maintainer}' as maintainer to repository '{repo_name}'")
+                else:
+                    print(f"Adding '{maintainer}' as maintainer to repository '{repo_name}'")
+                    self.github_client.add_repository_collaborator(repo_name, maintainer, "maintain")
+    
+    def _sync_repository_branch_protection(self, repo_name: str, repo_config: Dict[str, Any], default_settings: Dict[str, Any]) -> None:
+        """Sync repository branch protection rules.
+        
+        Args:
+            repo_name: Name of the repository
+            repo_config: Repository configuration from YAML
+            default_settings: Default settings including default_branch
+        """
+        branches_to_protect = repo_config.get('branches', [])
+        if not branches_to_protect:
+            return
+        
+        # Expected protection configuration
+        expected_protection = {
+            "required_pull_request_reviews": {"required_approving_review_count": 1},
+            "enforce_admins": True,
+            "required_status_checks": None,
+            "restrictions": None
+        }
+        
+        for branch_name in branches_to_protect:
+            current_protection = self.github_client.get_branch_protection(repo_name, branch_name)
+            
+            if current_protection != expected_protection:
+                if self.dry_run:
+                    print(f"[DRY-RUN] Would update branch protection for '{branch_name}' in repository '{repo_name}'")
+                else:
+                    print(f"Updating branch protection for '{branch_name}' in repository '{repo_name}'")
+                    self.github_client.set_branch_protection(repo_name, branch_name, expected_protection)
+    
+    def _sync_repository_tag_protection(self, repo_name: str) -> None:
+        """Sync repository tag protection rules.
+        
+        Args:
+            repo_name: Name of the repository
+        """
+        # Get current tag protection
+        current_tag_protection = self.github_client.get_tag_protection(repo_name)
+        
+        # Expected tag protection: only maintainers can push tags
+        expected_tag_protection = {
+            "pattern": "*",
+            "required_status_checks": None,
+            "required_pull_request_reviews": None,
+            "restrictions": {
+                "teams": ["maintainers"],
+                "users": []
+            }
+        }
+        
+        # Check if tag protection exists and matches expected
+        needs_update = True
+        if current_tag_protection:
+            for protection in current_tag_protection:
+                if (protection.get("pattern") == "*" and 
+                    protection.get("restrictions", {}).get("teams") == ["maintainers"]):
+                    needs_update = False
+                    break
+        
+        if needs_update:
+            if self.dry_run:
+                print(f"[DRY-RUN] Would create tag protection for repository '{repo_name}'")
+            else:
+                print(f"Creating tag protection for repository '{repo_name}'")
+                # We need to resolve team names to actual team objects for the API
+                self.github_client.create_tag_protection(repo_name, expected_tag_protection)
