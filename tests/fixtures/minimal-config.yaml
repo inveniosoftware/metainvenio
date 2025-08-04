@@ -1,0 +1,13 @@
+orgs:
+  testorg:
+    teams:
+      - architects
+    repositories:
+      simplerepo:
+        description: Minimal test repo.
+        maintainers: []
+        branches:
+        - main
+        url: ""
+        state: stable
+        type: independent

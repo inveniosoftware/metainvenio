@@ -1,0 +1,25 @@
+orgs:
+  testorg:
+    teams:
+      architects:
+        - alice
+        - bob
+      maintainers:
+        - charlie
+        - diana
+      developers:
+        - eve
+        - frank
+        - grace
+    repositories:
+      testrepo:
+        description: Test repo with team members.
+        maintainers:
+        - usera
+        - userb
+        branches:
+        - master
+        - v1.0
+        url: ""
+        state: stable
+        type: independent

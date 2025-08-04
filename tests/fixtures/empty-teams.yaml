@@ -1,0 +1,15 @@
+orgs:
+  testorg:
+    teams:
+      architects: []
+      maintainers: []
+      developers: []
+    repositories:
+      testrepo:
+        description: Test repo with empty teams.
+        maintainers: []
+        branches:
+        - master
+        url: ""
+        state: stable
+        type: independent

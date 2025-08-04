@@ -1,0 +1,18 @@
+orgs:
+  testorg:
+    teams:
+      - architects
+      - maintainers
+      - developers
+    repositories:
+      testrepo:
+        description: Test repo.
+        maintainers:
+        - usera
+        - userb
+        branches:
+        - master
+        - v1.0
+        url: ""
+        state: stable
+        type: independent
