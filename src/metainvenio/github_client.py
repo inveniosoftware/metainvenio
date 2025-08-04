@@ -195,7 +195,7 @@ class GitHubClient:
         """
         repo = self.org.get_repo(repo_name)
         
-        # Resolve team names to team objects for restrictions
+        # Resolve team names to team objects and usernames to user objects for restrictions
         config_copy = protection_config.copy()
         if 'restrictions' in config_copy and config_copy['restrictions']:
             restrictions = config_copy['restrictions'].copy()
@@ -205,6 +205,12 @@ class GitHubClient:
                     team = self.org.get_team_by_slug(team_name)
                     team_objects.append(team)
                 restrictions['teams'] = team_objects
-                config_copy['restrictions'] = restrictions
+            if 'users' in restrictions:
+                user_objects = []
+                for username in restrictions['users']:
+                    user = self.github.get_user(username)
+                    user_objects.append(user)
+                restrictions['users'] = user_objects
+            config_copy['restrictions'] = restrictions
         
         repo.create_tag_protection(**config_copy)

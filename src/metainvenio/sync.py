@@ -79,7 +79,7 @@ class Synchronizer:
             self._sync_repository_teams(repo_name, org_config.get('teams', []))
             self._sync_repository_collaborators(repo_name, repo_config)
             self._sync_repository_branch_protection(repo_name, repo_config, default_settings)
-            self._sync_repository_tag_protection(repo_name)
+            self._sync_repository_tag_protection(repo_name, repo_config)
         
         # Check for extra repositories
         for github_repo in github_repos:
@@ -239,23 +239,27 @@ class Synchronizer:
                     print(f"Updating branch protection for '{branch_name}' in repository '{repo_name}'")
                     self.github_client.set_branch_protection(repo_name, branch_name, expected_protection)
     
-    def _sync_repository_tag_protection(self, repo_name: str) -> None:
+    def _sync_repository_tag_protection(self, repo_name: str, repo_config: Dict[str, Any]) -> None:
         """Sync repository tag protection rules.
         
         Args:
             repo_name: Name of the repository
+            repo_config: Repository configuration from YAML
         """
         # Get current tag protection
         current_tag_protection = self.github_client.get_tag_protection(repo_name)
         
-        # Expected tag protection: only maintainers can push tags
+        # Get individual maintainers from repository config
+        individual_maintainers = repo_config.get('maintainers', [])
+        
+        # Expected tag protection: maintainers team + individual repo maintainers can push tags
         expected_tag_protection = {
             "pattern": "*",
             "required_status_checks": None,
             "required_pull_request_reviews": None,
             "restrictions": {
                 "teams": ["maintainers"],
-                "users": []
+                "users": individual_maintainers
             }
         }
         
@@ -263,15 +267,18 @@ class Synchronizer:
         needs_update = True
         if current_tag_protection:
             for protection in current_tag_protection:
+                current_teams = protection.get("restrictions", {}).get("teams", [])
+                current_users = protection.get("restrictions", {}).get("users", [])
                 if (protection.get("pattern") == "*" and 
-                    protection.get("restrictions", {}).get("teams") == ["maintainers"]):
+                    current_teams == ["maintainers"] and
+                    set(current_users) == set(individual_maintainers)):
                     needs_update = False
                     break
         
         if needs_update:
             if self.dry_run:
-                print(f"[DRY-RUN] Would create tag protection for repository '{repo_name}'")
+                print(f"[DRY-RUN] Would create tag protection for repository '{repo_name}' (teams: maintainers, users: {individual_maintainers})")
             else:
-                print(f"Creating tag protection for repository '{repo_name}'")
+                print(f"Creating tag protection for repository '{repo_name}' (teams: maintainers, users: {individual_maintainers})")
                 # We need to resolve team names to actual team objects for the API
                 self.github_client.create_tag_protection(repo_name, expected_tag_protection)

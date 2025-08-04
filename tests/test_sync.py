@@ -707,17 +707,17 @@ class TestSynchronizer:
         mock_repo.get_teams.return_value = []
         mock_repo.get_collaborators.return_value = []
         
-        # Mock tag protection rules (only maintainers can push tags)
+        # Mock tag protection rules (maintainers team + individual repo maintainers can push tags)
         mock_tag_protection = Mock()
         mock_tag_protection.pattern = "*"  # All tags
         mock_tag_protection.required_status_checks = None
         mock_tag_protection.required_pull_request_reviews = None
-        # Mock restrictions that only allow maintainers
+        # Mock restrictions that allow maintainers team + individual maintainers (alice, bob)
         mock_restrictions = Mock()
         mock_maintainers_team = Mock()
         mock_maintainers_team.name = "maintainers"
         mock_restrictions.teams = [mock_maintainers_team]
-        mock_restrictions.users = []
+        mock_restrictions.users = ["alice", "bob"]  # Individual repo maintainers from repo-settings.yaml
         mock_tag_protection.restrictions = mock_restrictions
         
         mock_repo.get_tag_protection.return_value = [mock_tag_protection]
@@ -796,20 +796,32 @@ class TestSynchronizer:
         mock_maintainers_team.name = "maintainers"
         mock_org.get_team_by_slug.return_value = mock_maintainers_team
         
+        # Mock individual users for tag protection
+        mock_alice = Mock()
+        mock_alice.login = "alice"
+        mock_bob = Mock()
+        mock_bob.login = "bob"
+        def mock_get_user(username):
+            if username == "alice":
+                return mock_alice
+            elif username == "bob":
+                return mock_bob
+            else:
+                raise ValueError(f"Unexpected username: {username}")
+        mock_github.return_value.get_user.side_effect = mock_get_user
+        
         mock_org.get_repos.return_value = [mock_repo]
         mock_org.get_repo.return_value = mock_repo
         
         sync = Synchronizer(repo_settings_file, "fake_token", dry_run=False)  # Not dry-run
         sync.sync_repositories()
         
-        # Verify tag protection was actually created
-        expected_tag_protection = {
-            "pattern": "*",
-            "required_status_checks": None,
-            "required_pull_request_reviews": None,
-            "restrictions": {
-                "teams": [mock_maintainers_team],
-                "users": []
-            }
-        }
-        mock_repo.create_tag_protection.assert_called_once_with(**expected_tag_protection)
+        # Verify tag protection was actually created with both maintainers team and individual users
+        # Note: The implementation resolves usernames to user objects, so we need to check the call
+        mock_repo.create_tag_protection.assert_called_once()
+        call_args = mock_repo.create_tag_protection.call_args
+        assert call_args.kwargs["pattern"] == "*"
+        assert call_args.kwargs["required_status_checks"] is None
+        assert call_args.kwargs["required_pull_request_reviews"] is None
+        assert len(call_args.kwargs["restrictions"]["teams"]) == 1  # maintainers team
+        assert len(call_args.kwargs["restrictions"]["users"]) == 2  # alice and bob as user objects
