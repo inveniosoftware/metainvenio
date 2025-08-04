@@ -23,24 +23,17 @@ from metainvenio.sync import Synchronizer
     help="Actually execute changes (default is dry-run mode)",
 )
 @click.option(
-    "--token",
-    "-t",
-    type=str,
-    required=True,
-    help="GitHub token (short-lived tokens are recommended)",
-)
-@click.option(
     "--debug",
     is_flag=True,
     default=False,
     help="Enable debug logging to see HTTP requests and responses",
 )
-def sync(config: str, run: bool, token: str, debug: bool) -> None:
+def sync(config: str, run: bool, debug: bool) -> None:
     """Synchronize GitHub organization teams and repositories based on configuration file.
     
     By default runs in dry-run mode. Use --run to actually apply changes.
     
-    GitHub token is required via --token.
+    You will be prompted for a GitHub token.
     To generate a token, go to: https://github.com/settings/tokens
     Required scopes: repo, admin:org
     """
@@ -48,6 +41,9 @@ def sync(config: str, run: bool, token: str, debug: bool) -> None:
     if debug:
         enable_debug_logging()
         click.echo("🐛 Debug logging enabled - HTTP requests and responses will be shown")
+    
+    # Get GitHub token
+    token = click.prompt("GitHub token", type=str)
     
     try:
         # Initialize synchronizer
