@@ -1,9 +1,9 @@
 orgs:
   testorg:
     teams:
-      architects: []
-      maintainers: []
-      developers: []
+      - architects
+      - maintainers
+      - developers
     repositories:
       testrepo:
         description: Test repo with empty teams.

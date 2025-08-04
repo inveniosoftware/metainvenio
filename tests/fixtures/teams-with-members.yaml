@@ -1,16 +1,9 @@
 orgs:
   testorg:
     teams:
-      architects:
-        - alice
-        - bob
-      maintainers:
-        - charlie
-        - diana
-      developers:
-        - eve
-        - frank
-        - grace
+      - architects
+      - maintainers
+      - developers
     repositories:
       testrepo:
         description: Test repo with team members.

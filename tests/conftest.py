@@ -65,6 +65,45 @@ def empty_teams_data(empty_teams_file: str) -> Dict[str, Any]:
         return yaml.safe_load(f)
 
 
+@pytest.fixture
+def repo_settings_file(fixtures_dir: Path) -> str:
+    """Configuration file with detailed repository settings."""
+    return str(fixtures_dir / "repo-settings.yaml")
+
+
+@pytest.fixture
+def multiple_repos_file(fixtures_dir: Path) -> str:
+    """Configuration file with multiple repositories."""
+    return str(fixtures_dir / "multiple-repos.yaml")
+
+
+@pytest.fixture
+def default_settings_file(fixtures_dir: Path) -> str:
+    """Configuration file with repository using default settings."""
+    return str(fixtures_dir / "default-settings.yaml")
+
+
+@pytest.fixture
+def repo_settings_data(repo_settings_file: str) -> Dict[str, Any]:
+    """Load and return repository settings configuration data."""
+    with open(repo_settings_file, 'r') as f:
+        return yaml.safe_load(f)
+
+
+@pytest.fixture
+def multiple_repos_data(multiple_repos_file: str) -> Dict[str, Any]:
+    """Load and return multiple repositories configuration data."""
+    with open(multiple_repos_file, 'r') as f:
+        return yaml.safe_load(f)
+
+
+@pytest.fixture
+def default_settings_data(default_settings_file: str) -> Dict[str, Any]:
+    """Load and return default settings configuration data."""
+    with open(default_settings_file, 'r') as f:
+        return yaml.safe_load(f)
+
+
 @pytest.fixture(params=[
     "basic-config.yaml",
     "teams-with-members.yaml", 
@@ -108,37 +147,152 @@ def mock_github_teams_missing():
     ]
 
 
+
+
+# Repository mock fixtures
 @pytest.fixture
-def mock_team_members_empty():
-    """Mock team members function that returns empty lists."""
-    def get_team_members(team_name: str):
+def mock_github_repos_basic():
+    """Mock GitHub repositories data for basic scenarios."""
+    return [
+        {
+            "name": "testrepo",
+            "description": "Existing test repo",
+            "has_issues": True,
+            "has_wiki": False,
+            "allow_merge_commit": True,
+            "allow_rebase_merge": True,
+            "allow_squash_merge": False,
+            "default_branch": "master"
+        }
+    ]
+
+
+@pytest.fixture
+def mock_github_repos_multiple():
+    """Mock GitHub repositories data for multiple repos scenario."""
+    return [
+        {
+            "name": "repo1",
+            "description": "Old description for repo1",
+            "has_issues": False,
+            "has_wiki": True,
+            "allow_merge_commit": False,
+            "allow_rebase_merge": False,
+            "allow_squash_merge": True,
+            "default_branch": "main"
+        },
+        {
+            "name": "repo2",
+            "description": "Old description for repo2",
+            "has_issues": True,
+            "has_wiki": False,
+            "allow_merge_commit": True,
+            "allow_rebase_merge": True,
+            "allow_squash_merge": True,
+            "default_branch": "master"
+        },
+        {
+            "name": "repo3",
+            "description": "Old description for repo3",
+            "has_issues": True,
+            "has_wiki": True,
+            "allow_merge_commit": True,
+            "allow_rebase_merge": True,
+            "allow_squash_merge": True,
+            "default_branch": "main"
+        }
+    ]
+
+
+@pytest.fixture
+def mock_github_repos_with_extra():
+    """Mock GitHub repositories with extra repos not in config."""
+    return [
+        {
+            "name": "testrepo",
+            "description": "Existing test repo",
+            "has_issues": True,
+            "has_wiki": False,
+            "allow_merge_commit": True,
+            "allow_rebase_merge": True,
+            "allow_squash_merge": True,
+            "default_branch": "master"
+        },
+        {
+            "name": "extra-repo",
+            "description": "Extra repository not in config",
+            "has_issues": True,
+            "has_wiki": True,
+            "allow_merge_commit": True,
+            "allow_rebase_merge": True,
+            "allow_squash_merge": True,
+            "default_branch": "main"
+        }
+    ]
+
+
+@pytest.fixture
+def mock_repo_teams_empty():
+    """Mock repository teams function that returns empty teams."""
+    def get_repository_teams(repo_name: str):
         return []
-    return get_team_members
+    return get_repository_teams
 
 
 @pytest.fixture
-def mock_team_members_with_data():
-    """Mock team members function with specific member data."""
-    team_members = {
-        "architects": ["alice", "bob"],
-        "maintainers": ["charlie", "diana"], 
-        "developers": ["eve", "frank", "grace"]
+def mock_repo_teams_with_data():
+    """Mock repository teams function with existing team assignments."""
+    repo_teams = {
+        "testrepo": [
+            {"name": "architects", "permission": "admin"},
+            {"name": "maintainers", "permission": "maintain"}
+        ],
+        "repo1": [
+            {"name": "developers", "permission": "read"}
+        ],
+        "repo2": []
     }
     
-    def get_team_members(team_name: str):
-        return team_members.get(team_name, [])
-    return get_team_members
+    def get_repository_teams(repo_name: str):
+        return repo_teams.get(repo_name, [])
+    return get_repository_teams
 
 
 @pytest.fixture
-def mock_team_members_outdated():
-    """Mock team members function with outdated member data."""
-    team_members = {
-        "architects": ["olduser1", "olduser2"],  # Wrong members
-        "maintainers": ["charlie"],  # Missing diana
-        "developers": ["eve", "frank", "grace", "extrauser"]  # Extra user
+def mock_repo_collaborators_empty():
+    """Mock repository collaborators function that returns empty collaborators."""
+    def get_repository_collaborators(repo_name: str):
+        return []
+    return get_repository_collaborators
+
+
+@pytest.fixture
+def mock_repo_collaborators_with_data():
+    """Mock repository collaborators function with existing collaborators."""
+    repo_collaborators = {
+        "testrepo": [
+            {"login": "olduser1", "permissions": {"maintain": True}},
+            {"login": "olduser2", "permissions": {"maintain": True}}
+        ],
+        "repo1": [
+            {"login": "wronguser", "permissions": {"maintain": True}}
+        ],
+        "repo2": []
     }
     
-    def get_team_members(team_name: str):
-        return team_members.get(team_name, [])
-    return get_team_members
+    def get_repository_collaborators(repo_name: str):
+        return repo_collaborators.get(repo_name, [])
+    return get_repository_collaborators
+
+
+@pytest.fixture
+def default_repo_settings():
+    """Default repository settings as defined in the specification."""
+    return {
+        "has_issues": True,
+        "has_wiki": False,
+        "allow_merge_commit": False,
+        "allow_rebase_merge": True,
+        "allow_squash_merge": True,
+        "default_branch": "master"
+    }

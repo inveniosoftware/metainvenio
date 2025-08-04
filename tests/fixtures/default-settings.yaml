@@ -1,0 +1,15 @@
+orgs:
+  testorg:
+    teams:
+      - architects
+      - maintainers
+    repositories:
+      default-repo:
+        description: Repository using all default settings
+        maintainers:
+        - maintainer1
+        branches:
+        - master
+        url: https://github.com/testorg/default-repo
+        state: stable
+        type: independent

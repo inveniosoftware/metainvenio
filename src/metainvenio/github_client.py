@@ -27,26 +27,6 @@ class GitHubClient:
         """
         pass
 
-    def get_team_members(self, team_name: str) -> List[str]:
-        """Get members of a specific team.
-
-        Args:
-            team_name: Name of the team
-
-        Returns:
-            List of team member usernames
-        """
-        pass
-
-    def update_team_members(self, team_name: str, members: List[str]) -> None:
-        """Update team membership.
-
-        Args:
-            team_name: Name of the team
-            members: List of usernames to set as team members
-        """
-        pass
-
     def get_organization_repositories(self) -> List[Dict[str, Any]]:
         """Get all repositories in the organization.
 
