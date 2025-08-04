@@ -1,0 +1,24 @@
+orgs:
+  testorg:
+    teams:
+      - architects
+      - maintainers
+      - developers
+    repositories:
+      default-url-repo:
+        description: Repository with default ReadTheDocs URL
+        maintainers:
+        - alice
+        branches:
+        - master
+        state: stable
+        type: library
+      custom-url-repo:
+        description: Repository with custom URL
+        maintainers:
+        - bob
+        branches:
+        - main
+        url: https://custom-docs.example.com
+        state: active
+        type: service

@@ -54,6 +54,7 @@ class TestGitHubClient:
         mock_repo1.allow_rebase_merge = True
         mock_repo1.allow_squash_merge = False
         mock_repo1.default_branch = "main"
+        mock_repo1.homepage = "https://repo1.example.com"
 
         mock_repo2 = Mock()
         mock_repo2.name = "repo2"
@@ -64,6 +65,7 @@ class TestGitHubClient:
         mock_repo2.allow_rebase_merge = True
         mock_repo2.allow_squash_merge = True
         mock_repo2.default_branch = "master"
+        mock_repo2.homepage = "https://repo2.example.com"
 
         mock_org.get_repos.return_value = [mock_repo1, mock_repo2]
         mock_github.return_value.get_organization.return_value = mock_org
@@ -80,7 +82,8 @@ class TestGitHubClient:
                 "allow_merge_commit": True,
                 "allow_rebase_merge": True,
                 "allow_squash_merge": False,
-                "default_branch": "main"
+                "default_branch": "main",
+                "homepage": "https://repo1.example.com"
             },
             {
                 "name": "repo2", 
@@ -90,7 +93,8 @@ class TestGitHubClient:
                 "allow_merge_commit": False,
                 "allow_rebase_merge": True,
                 "allow_squash_merge": True,
-                "default_branch": "master"
+                "default_branch": "master",
+                "homepage": "https://repo2.example.com"
             }
         ]
         assert repos == expected

@@ -45,7 +45,8 @@ class GitHubClient:
             "allow_merge_commit": repo.allow_merge_commit,
             "allow_rebase_merge": repo.allow_rebase_merge,
             "allow_squash_merge": repo.allow_squash_merge,
-            "default_branch": repo.default_branch
+            "default_branch": repo.default_branch,
+            "homepage": repo.homepage
         } for repo in repos]
 
     def get_repository_settings(self, repo_name: str) -> Dict[str, Any]:
@@ -65,7 +66,8 @@ class GitHubClient:
             "allow_merge_commit": repo.allow_merge_commit,
             "allow_rebase_merge": repo.allow_rebase_merge,
             "allow_squash_merge": repo.allow_squash_merge,
-            "default_branch": repo.default_branch
+            "default_branch": repo.default_branch,
+            "homepage": repo.homepage
         }
 
     def update_repository_settings(self, repo_name: str, settings: Dict[str, Any]) -> None:

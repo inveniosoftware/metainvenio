@@ -825,3 +825,100 @@ class TestSynchronizer:
         assert call_args.kwargs["required_pull_request_reviews"] is None
         assert len(call_args.kwargs["restrictions"]["teams"]) == 1  # maintainers team
         assert len(call_args.kwargs["restrictions"]["users"]) == 2  # alice and bob as user objects
+
+    @patch('metainvenio.github_client.Github')
+    def test_sync_repositories_default_url_setting(self, mock_github, url_settings_file, capfd) -> None:
+        """Test repository sync applies default ReadTheDocs URL when no URL is specified."""
+        # Setup mock PyGithub
+        mock_org = Mock()
+        mock_github.return_value.get_organization.return_value = mock_org
+        
+        # Mock repository with default URL
+        mock_repo = Mock()
+        mock_repo.name = "default-url-repo"
+        mock_repo.description = "Current description"
+        mock_repo.has_issues = True
+        mock_repo.has_wiki = False
+        mock_repo.allow_merge_commit = False
+        mock_repo.allow_rebase_merge = True
+        mock_repo.allow_squash_merge = True
+        mock_repo.default_branch = "master"
+        mock_repo.homepage = None  # No current homepage
+        mock_repo.get_teams.return_value = []
+        mock_repo.get_collaborators.return_value = []
+        
+        mock_org.get_repos.return_value = [mock_repo]
+        mock_org.get_repo.return_value = mock_repo
+        
+        sync = Synchronizer(url_settings_file, "fake_token", dry_run=True)
+        sync.sync_repositories()
+        
+        # Verify the output mentions setting default ReadTheDocs URL
+        captured = capfd.readouterr()
+        assert "default-url-repo.readthedocs.io" in captured.out
+        assert "[DRY-RUN] Would update repository 'default-url-repo' settings" in captured.out
+
+    @patch('metainvenio.github_client.Github')
+    def test_sync_repositories_custom_url_setting(self, mock_github, url_settings_file, capfd) -> None:
+        """Test repository sync applies custom URL when URL is specified in config."""
+        # Setup mock PyGithub
+        mock_org = Mock()
+        mock_github.return_value.get_organization.return_value = mock_org
+        
+        # Mock repository with custom URL
+        mock_repo = Mock()
+        mock_repo.name = "custom-url-repo"
+        mock_repo.description = "Current description"
+        mock_repo.has_issues = True
+        mock_repo.has_wiki = False
+        mock_repo.allow_merge_commit = False
+        mock_repo.allow_rebase_merge = True
+        mock_repo.allow_squash_merge = True
+        mock_repo.default_branch = "master"
+        mock_repo.homepage = None  # No current homepage
+        mock_repo.get_teams.return_value = []
+        mock_repo.get_collaborators.return_value = []
+        
+        mock_org.get_repos.return_value = [mock_repo]
+        mock_org.get_repo.return_value = mock_repo
+        
+        sync = Synchronizer(url_settings_file, "fake_token", dry_run=True)
+        sync.sync_repositories()
+        
+        # Verify the output mentions setting custom URL from config
+        captured = capfd.readouterr()
+        assert "custom-docs.example.com" in captured.out
+        assert "[DRY-RUN] Would update repository 'custom-url-repo' settings" in captured.out
+
+    @patch('metainvenio.github_client.Github')
+    def test_sync_repositories_url_actual_update_when_not_dry_run(self, mock_github, url_settings_file) -> None:
+        """Test repository sync actually updates URL when not in dry-run mode."""
+        # Setup mock PyGithub
+        mock_org = Mock()
+        mock_github.return_value.get_organization.return_value = mock_org
+        
+        # Mock repository that needs URL update
+        mock_repo = Mock()
+        mock_repo.name = "default-url-repo"
+        mock_repo.description = "Repository with default ReadTheDocs URL"
+        mock_repo.has_issues = True
+        mock_repo.has_wiki = False
+        mock_repo.allow_merge_commit = False
+        mock_repo.allow_rebase_merge = True
+        mock_repo.allow_squash_merge = True
+        mock_repo.default_branch = "master"
+        mock_repo.homepage = None  # No current homepage, needs to be set
+        mock_repo.get_teams.return_value = []
+        mock_repo.get_collaborators.return_value = []
+        
+        mock_org.get_repos.return_value = [mock_repo]
+        mock_org.get_repo.return_value = mock_repo
+        
+        sync = Synchronizer(url_settings_file, "fake_token", dry_run=False)  # Not dry-run
+        sync.sync_repositories()
+        
+        # Verify that repository settings were actually updated with the default URL
+        mock_repo.edit.assert_called_once()
+        call_args = mock_repo.edit.call_args
+        assert "homepage" in call_args.kwargs
+        assert call_args.kwargs["homepage"] == "https://default-url-repo.readthedocs.io"

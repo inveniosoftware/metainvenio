@@ -84,6 +84,12 @@ def default_settings_file(fixtures_dir: Path) -> str:
 
 
 @pytest.fixture
+def url_settings_file(fixtures_dir: Path) -> str:
+    """Configuration file with URL settings (default and custom)."""
+    return str(fixtures_dir / "url-settings.yaml")
+
+
+@pytest.fixture
 def repo_settings_data(repo_settings_file: str) -> Dict[str, Any]:
     """Load and return repository settings configuration data."""
     with open(repo_settings_file, 'r') as f:

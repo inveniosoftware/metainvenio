@@ -135,6 +135,12 @@ class Synchronizer:
         if 'description' in repo_config:
             expected_settings['description'] = repo_config['description']
         
+        # Add homepage URL - default to ReadTheDocs URL unless overridden
+        if 'url' in repo_config:
+            expected_settings['homepage'] = repo_config['url']
+        else:
+            expected_settings['homepage'] = f"https://{repo_name}.readthedocs.io"
+        
         # Get current settings
         current_settings = self.github_client.get_repository_settings(repo_name)
         
