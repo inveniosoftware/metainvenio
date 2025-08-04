@@ -4,7 +4,6 @@ import logging
 from http.client import HTTPConnection
 
 import click
-import github
 from metainvenio.sync import Synchronizer
 
 
@@ -74,9 +73,6 @@ def sync(config: str, run: bool, debug: bool) -> None:
 
 def enable_debug_logging() -> None:
     """Enable comprehensive debug logging for HTTP requests and responses."""
-    # Enable PyGithub's built-in debug logging
-    github.enable_console_debug_logging()
-    
     # Enable HTTP connection debug logging for detailed request/response info
     HTTPConnection.debuglevel = 1
     
@@ -95,48 +91,7 @@ def enable_debug_logging() -> None:
     requests_logger = logging.getLogger("requests.packages.urllib3")
     requests_logger.setLevel(logging.DEBUG)
     requests_logger.propagate = True
-    
-    # Configure PyGithub specific logging
-    github_logger = logging.getLogger("github")
-    github_logger.setLevel(logging.DEBUG)
-    github_logger.propagate = True
-    
-    # Add custom formatter for GitHub requests
-    _setup_github_request_logging()
 
-
-def _setup_github_request_logging() -> None:
-    """Set up custom logging for GitHub API requests to show clean output."""
-    def custom_log_function(verb: str, url: str, request_headers: dict, 
-                          input_data: str, status: int, response_headers: dict, 
-                          output: str) -> None:
-        """Custom log function to show clean GitHub API request info."""
-        # Extract useful information
-        method = verb.upper()
-        endpoint = url.replace('https://api.github.com', '')
-        
-        # Format the log message
-        if status >= 200 and status < 300:
-            status_icon = "✅"
-        elif status >= 400:
-            status_icon = "❌"
-        else:
-            status_icon = "ℹ️"
-        
-        print(f"📡 {status_icon} {method} {endpoint} → {status}")
-        
-        # Show request body for POST/PUT/PATCH
-        if input_data and method in ['POST', 'PUT', 'PATCH']:
-            print(f"   📤 Request: {input_data[:200]}{'...' if len(input_data) > 200 else ''}")
-        
-        # Show response for errors
-        if status >= 400 and output:
-            print(f"   📥 Response: {output[:200]}{'...' if len(output) > 200 else ''}")
-    
-    # Note: This would need to be applied to the GitHub client instance
-    # We'll add a method to apply this to the synchronizer
-    import sys
-    setattr(sys.modules[__name__], '_custom_github_log', custom_log_function)
 
 
 def main() -> None:

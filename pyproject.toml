@@ -22,7 +22,6 @@ dependencies = [
     "click>=8.0.0",
     "pyyaml>=6.0",
     "requests>=2.31.0",
-    "pygithub>=2.0.0",
 ]
 
 [project.optional-dependencies]
@@ -87,5 +86,6 @@ addopts = "--cov=metainvenio --cov-report=term-missing --cov-report=html"
 
 [dependency-groups]
 dev = [
+    "pytest>=8.4.1",
     "pytest-cov>=6.2.1",
 ]
