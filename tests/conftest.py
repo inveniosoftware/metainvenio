@@ -1,9 +1,9 @@
 """Pytest configuration and fixtures for metainvenio tests."""
 
 import pytest
-import os
 from pathlib import Path
-from typing import Dict, Any
+from typing import Dict, Any, List
+from unittest.mock import Mock
 import yaml
 
 
@@ -14,286 +14,106 @@ def fixtures_dir() -> Path:
 
 
 @pytest.fixture
-def basic_config_file(fixtures_dir: Path) -> str:
-    """Basic configuration file with simple team list and one repository."""
-    return str(fixtures_dir / "basic-config.yaml")
-
-
-@pytest.fixture
-def teams_with_members_file(fixtures_dir: Path) -> str:
-    """Configuration file with teams containing specific members."""
-    return str(fixtures_dir / "teams-with-members.yaml")
-
-
-@pytest.fixture
-def minimal_config_file(fixtures_dir: Path) -> str:
-    """Minimal configuration file with single team and repository."""
-    return str(fixtures_dir / "minimal-config.yaml")
-
-
-@pytest.fixture
-def empty_teams_file(fixtures_dir: Path) -> str:
-    """Configuration file with empty team member lists."""
-    return str(fixtures_dir / "empty-teams.yaml")
-
-
-@pytest.fixture
-def basic_config_data(basic_config_file: str) -> Dict[str, Any]:
-    """Load and return basic configuration data."""
-    with open(basic_config_file, 'r') as f:
-        return yaml.safe_load(f)
-
-
-@pytest.fixture
-def teams_with_members_data(teams_with_members_file: str) -> Dict[str, Any]:
-    """Load and return teams with members configuration data."""
-    with open(teams_with_members_file, 'r') as f:
-        return yaml.safe_load(f)
-
-
-@pytest.fixture
-def minimal_config_data(minimal_config_file: str) -> Dict[str, Any]:
-    """Load and return minimal configuration data."""
-    with open(minimal_config_file, 'r') as f:
-        return yaml.safe_load(f)
-
-
-@pytest.fixture
-def empty_teams_data(empty_teams_file: str) -> Dict[str, Any]:
-    """Load and return empty teams configuration data."""
-    with open(empty_teams_file, 'r') as f:
-        return yaml.safe_load(f)
-
-
-@pytest.fixture
-def repo_settings_file(fixtures_dir: Path) -> str:
-    """Configuration file with detailed repository settings."""
-    return str(fixtures_dir / "repo-settings.yaml")
-
-
-@pytest.fixture
-def multiple_repos_file(fixtures_dir: Path) -> str:
-    """Configuration file with multiple repositories."""
-    return str(fixtures_dir / "multiple-repos.yaml")
-
-
-@pytest.fixture
-def default_settings_file(fixtures_dir: Path) -> str:
-    """Configuration file with repository using default settings."""
-    return str(fixtures_dir / "default-settings.yaml")
-
-
-@pytest.fixture
-def url_settings_file(fixtures_dir: Path) -> str:
-    """Configuration file with URL settings (default and custom)."""
-    return str(fixtures_dir / "url-settings.yaml")
-
-
-@pytest.fixture
-def repo_settings_data(repo_settings_file: str) -> Dict[str, Any]:
-    """Load and return repository settings configuration data."""
-    with open(repo_settings_file, 'r') as f:
-        return yaml.safe_load(f)
-
-
-@pytest.fixture
-def multiple_repos_data(multiple_repos_file: str) -> Dict[str, Any]:
-    """Load and return multiple repositories configuration data."""
-    with open(multiple_repos_file, 'r') as f:
-        return yaml.safe_load(f)
-
-
-@pytest.fixture
-def default_settings_data(default_settings_file: str) -> Dict[str, Any]:
-    """Load and return default settings configuration data."""
-    with open(default_settings_file, 'r') as f:
-        return yaml.safe_load(f)
-
-
-@pytest.fixture(params=[
-    "basic-config.yaml",
-    "teams-with-members.yaml", 
-    "minimal-config.yaml",
-    "empty-teams.yaml"
-])
-def config_file_parametrized(fixtures_dir: Path, request) -> str:
-    """Parametrized fixture that provides different config files."""
-    return str(fixtures_dir / request.param)
-
-
-@pytest.fixture
-def mock_github_teams_basic():
-    """Mock GitHub teams data for basic configuration."""
-    return [
-        {"name": "architects", "permission": "admin"},
-        {"name": "maintainers", "permission": "maintain"},
-        {"name": "developers", "permission": "read"}
+def sample_configs(fixtures_dir: Path) -> Dict[str, Dict[str, Any]]:
+    """Load all sample configurations into a single fixture."""
+    configs = {}
+    config_files = [
+        "basic-config.yaml",
+        "repo-settings.yaml", 
+        "multiple-repos.yaml",
+        "url-settings.yaml"
     ]
-
-
-@pytest.fixture
-def mock_github_teams_with_extra():
-    """Mock GitHub teams data that includes extra teams not in config."""
-    return [
-        {"name": "architects", "permission": "admin"},
-        {"name": "maintainers", "permission": "maintain"},
-        {"name": "developers", "permission": "read"},
-        {"name": "extra-team", "permission": "read"},
-        {"name": "legacy-team", "permission": "maintain"}
-    ]
-
-
-@pytest.fixture
-def mock_github_teams_missing():
-    """Mock GitHub teams data missing expected teams."""
-    return [
-        {"name": "architects", "permission": "admin"},
-        {"name": "maintainers", "permission": "maintain"}
-        # 'developers' team is missing
-    ]
-
-
-
-
-# Repository mock fixtures
-@pytest.fixture
-def mock_github_repos_basic():
-    """Mock GitHub repositories data for basic scenarios."""
-    return [
-        {
-            "name": "testrepo",
-            "description": "Existing test repo",
-            "has_issues": True,
-            "has_wiki": False,
-            "allow_merge_commit": True,
-            "allow_rebase_merge": True,
-            "allow_squash_merge": False,
-            "default_branch": "master"
-        }
-    ]
-
-
-@pytest.fixture
-def mock_github_repos_multiple():
-    """Mock GitHub repositories data for multiple repos scenario."""
-    return [
-        {
-            "name": "repo1",
-            "description": "Old description for repo1",
-            "has_issues": False,
-            "has_wiki": True,
-            "allow_merge_commit": False,
-            "allow_rebase_merge": False,
-            "allow_squash_merge": True,
-            "default_branch": "main"
-        },
-        {
-            "name": "repo2",
-            "description": "Old description for repo2",
-            "has_issues": True,
-            "has_wiki": False,
-            "allow_merge_commit": True,
-            "allow_rebase_merge": True,
-            "allow_squash_merge": True,
-            "default_branch": "master"
-        },
-        {
-            "name": "repo3",
-            "description": "Old description for repo3",
-            "has_issues": True,
-            "has_wiki": True,
-            "allow_merge_commit": True,
-            "allow_rebase_merge": True,
-            "allow_squash_merge": True,
-            "default_branch": "main"
-        }
-    ]
-
-
-@pytest.fixture
-def mock_github_repos_with_extra():
-    """Mock GitHub repositories with extra repos not in config."""
-    return [
-        {
-            "name": "testrepo",
-            "description": "Existing test repo",
-            "has_issues": True,
-            "has_wiki": False,
-            "allow_merge_commit": True,
-            "allow_rebase_merge": True,
-            "allow_squash_merge": True,
-            "default_branch": "master"
-        },
-        {
-            "name": "extra-repo",
-            "description": "Extra repository not in config",
-            "has_issues": True,
-            "has_wiki": True,
-            "allow_merge_commit": True,
-            "allow_rebase_merge": True,
-            "allow_squash_merge": True,
-            "default_branch": "main"
-        }
-    ]
-
-
-@pytest.fixture
-def mock_repo_teams_empty():
-    """Mock repository teams function that returns empty teams."""
-    def get_repository_teams(repo_name: str):
-        return []
-    return get_repository_teams
-
-
-@pytest.fixture
-def mock_repo_teams_with_data():
-    """Mock repository teams function with existing team assignments."""
-    repo_teams = {
-        "testrepo": [
-            {"name": "architects", "permission": "admin"},
-            {"name": "maintainers", "permission": "maintain"}
-        ],
-        "repo1": [
-            {"name": "developers", "permission": "read"}
-        ],
-        "repo2": []
-    }
     
-    def get_repository_teams(repo_name: str):
-        return repo_teams.get(repo_name, [])
-    return get_repository_teams
-
-
-@pytest.fixture
-def mock_repo_collaborators_empty():
-    """Mock repository collaborators function that returns empty collaborators."""
-    def get_repository_collaborators(repo_name: str):
-        return []
-    return get_repository_collaborators
-
-
-@pytest.fixture
-def mock_repo_collaborators_with_data():
-    """Mock repository collaborators function with existing collaborators."""
-    repo_collaborators = {
-        "testrepo": [
-            {"login": "olduser1", "permissions": {"maintain": True}},
-            {"login": "olduser2", "permissions": {"maintain": True}}
-        ],
-        "repo1": [
-            {"login": "wronguser", "permissions": {"maintain": True}}
-        ],
-        "repo2": []
-    }
+    for config_file in config_files:
+        config_name = config_file.replace("-", "_").replace(".yaml", "")
+        with open(fixtures_dir / config_file, 'r') as f:
+            configs[config_name] = yaml.safe_load(f)
     
-    def get_repository_collaborators(repo_name: str):
-        return repo_collaborators.get(repo_name, [])
-    return get_repository_collaborators
+    return configs
+
+
+class MockGitHubBuilder:
+    """Builder pattern for creating GitHub API mocks."""
+    
+    def __init__(self):
+        self.github_mock = Mock()
+        self.org_mock = Mock()
+        self.repos = []
+        self.teams = []
+        
+        self.github_mock.return_value.get_organization.return_value = self.org_mock
+    
+    def with_repos(self, repo_configs: List[Dict[str, Any]]) -> 'MockGitHubBuilder':
+        """Add repository mocks."""
+        self.repos = []
+        for config in repo_configs:
+            repo_mock = Mock()
+            # Set attributes first
+            for key, value in config.items():
+                if not callable(value):  # Don't override methods with data
+                    setattr(repo_mock, key, value)
+            
+            # Set default mock methods (but allow overrides from config)
+            if 'get_teams' not in config:
+                repo_mock.get_teams.return_value = []
+            if 'get_collaborators' not in config:
+                repo_mock.get_collaborators.return_value = []
+            if 'get_tag_protection' not in config:
+                repo_mock.get_tag_protection.return_value = []
+            
+            # Now set any method overrides from config
+            for key, value in config.items():
+                if callable(value):
+                    setattr(repo_mock, key, value)
+            
+            self.repos.append(repo_mock)
+        
+        self.org_mock.get_repos.return_value = self.repos
+        # For single repo access
+        if self.repos:
+            self.org_mock.get_repo.return_value = self.repos[0]
+        
+        return self
+    
+    def with_teams(self, team_configs: List[Dict[str, Any]]) -> 'MockGitHubBuilder':
+        """Add team mocks."""
+        self.teams = []
+        for config in team_configs:
+            team_mock = Mock()
+            for key, value in config.items():
+                setattr(team_mock, key, value)
+            self.teams.append(team_mock)
+        
+        self.org_mock.get_teams.return_value = self.teams
+        if self.teams:
+            self.org_mock.get_team_by_slug.return_value = self.teams[0]
+        
+        return self
+    
+    def with_users(self, usernames: List[str]) -> 'MockGitHubBuilder':
+        """Add user mocks."""
+        def mock_get_user(username):
+            user_mock = Mock()
+            user_mock.login = username
+            return user_mock
+        
+        self.github_mock.return_value.get_user.side_effect = mock_get_user
+        return self
+    
+    def build(self) -> Mock:
+        """Return the configured GitHub mock."""
+        return self.github_mock
 
 
 @pytest.fixture
-def default_repo_settings():
-    """Default repository settings as defined in the specification."""
+def mock_github_builder() -> MockGitHubBuilder:
+    """Factory for creating GitHub API mocks."""
+    return MockGitHubBuilder()
+
+
+@pytest.fixture
+def default_repo_settings() -> Dict[str, Any]:
+    """Default repository settings."""
     return {
         "has_issues": True,
         "has_wiki": False,
@@ -305,83 +125,26 @@ def default_repo_settings():
 
 
 @pytest.fixture
-def mock_branch_protection_up_to_date():
-    """Mock branch protection that matches expected configuration."""
-    def get_branch_protection(repo_name: str, branch_name: str):
-        return {
-            "required_pull_request_reviews": {"required_approving_review_count": 1},
-            "enforce_admins": True,
-            "required_status_checks": None,
-            "restrictions": None
-        }
-    return get_branch_protection
+def standard_teams() -> List[Dict[str, Any]]:
+    """Standard organization teams."""
+    return [
+        {"name": "architects", "permission": "admin"},
+        {"name": "maintainers", "permission": "maintain"},
+        {"name": "developers", "permission": "read"}
+    ]
 
 
 @pytest.fixture
-def mock_branch_protection_needs_update():
-    """Mock branch protection that needs updating."""
-    def get_branch_protection(repo_name: str, branch_name: str):
-        return {
-            "required_pull_request_reviews": None,
-            "enforce_admins": False,
-            "required_status_checks": None,
-            "restrictions": None
-        }
-    return get_branch_protection
-
-
-@pytest.fixture
-def mock_branch_protection_none():
-    """Mock branch protection that returns None (no protection)."""
-    def get_branch_protection(repo_name: str, branch_name: str):
-        return None
-    return get_branch_protection
-
-
-@pytest.fixture
-def mock_tag_protection_up_to_date():
-    """Mock tag protection that matches expected configuration."""
-    def get_tag_protection(repo_name: str):
-        return [{
-            "pattern": "*",
-            "required_status_checks": None,
-            "required_pull_request_reviews": None,
-            "restrictions": {
-                "teams": ["maintainers"],
-                "users": []
-            }
-        }]
-    return get_tag_protection
-
-
-@pytest.fixture
-def mock_tag_protection_empty():
-    """Mock tag protection that returns empty (no protection)."""
-    def get_tag_protection(repo_name: str):
-        return []
-    return get_tag_protection
-
-
-@pytest.fixture
-def expected_branch_protection():
-    """Expected branch protection configuration."""
+def basic_repo() -> Dict[str, Any]:
+    """Standard repository configuration."""
     return {
-        "required_pull_request_reviews": {"required_approving_review_count": 1},
-        "enforce_admins": True,
-        "required_status_checks": None,
-        "restrictions": None
-    }
-
-
-@pytest.fixture
-def expected_tag_protection():
-    """Expected tag protection configuration."""
-    return {
-        "pattern": "*",
-        "required_status_checks": None,
-        "required_pull_request_reviews": None,
-        "restrictions": {
-            "teams": ["maintainers"],
-            "users": []
-        }
+        "name": "testrepo",
+        "description": "Test repository",
+        "has_issues": True,
+        "has_wiki": False,
+        "allow_merge_commit": False,
+        "allow_rebase_merge": True,
+        "allow_squash_merge": True,
+        "default_branch": "master",
+        "homepage": None
     }
