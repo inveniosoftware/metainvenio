@@ -19,31 +19,31 @@ def sample_configs(fixtures_dir: Path) -> Dict[str, Dict[str, Any]]:
     configs = {}
     config_files = [
         "basic-config.yaml",
-        "repo-settings.yaml", 
+        "repo-settings.yaml",
         "multiple-repos.yaml",
-        "url-settings.yaml"
+        "url-settings.yaml",
     ]
-    
+
     for config_file in config_files:
         config_name = config_file.replace("-", "_").replace(".yaml", "")
-        with open(fixtures_dir / config_file, 'r') as f:
+        with open(fixtures_dir / config_file, "r") as f:
             configs[config_name] = yaml.safe_load(f)
-    
+
     return configs
 
 
 class MockGitHubBuilder:
     """Builder pattern for creating GitHub API mocks."""
-    
+
     def __init__(self):
         self.github_mock = Mock()
         self.org_mock = Mock()
         self.repos = []
         self.teams = []
-        
+
         self.github_mock.return_value.get_organization.return_value = self.org_mock
-    
-    def with_repos(self, repo_configs: List[Dict[str, Any]]) -> 'MockGitHubBuilder':
+
+    def with_repos(self, repo_configs: List[Dict[str, Any]]) -> "MockGitHubBuilder":
         """Add repository mocks."""
         self.repos = []
         for config in repo_configs:
@@ -52,30 +52,30 @@ class MockGitHubBuilder:
             for key, value in config.items():
                 if not callable(value):  # Don't override methods with data
                     setattr(repo_mock, key, value)
-            
+
             # Set default mock methods (but allow overrides from config)
-            if 'get_teams' not in config:
+            if "get_teams" not in config:
                 repo_mock.get_teams.return_value = []
-            if 'get_collaborators' not in config:
+            if "get_collaborators" not in config:
                 repo_mock.get_collaborators.return_value = []
-            if 'get_tag_protection' not in config:
+            if "get_tag_protection" not in config:
                 repo_mock.get_tag_protection.return_value = []
-            
+
             # Now set any method overrides from config
             for key, value in config.items():
                 if callable(value):
                     setattr(repo_mock, key, value)
-            
+
             self.repos.append(repo_mock)
-        
+
         self.org_mock.get_repos.return_value = self.repos
         # For single repo access
         if self.repos:
             self.org_mock.get_repo.return_value = self.repos[0]
-        
+
         return self
-    
-    def with_teams(self, team_configs: List[Dict[str, Any]]) -> 'MockGitHubBuilder':
+
+    def with_teams(self, team_configs: List[Dict[str, Any]]) -> "MockGitHubBuilder":
         """Add team mocks."""
         self.teams = []
         for config in team_configs:
@@ -83,23 +83,24 @@ class MockGitHubBuilder:
             for key, value in config.items():
                 setattr(team_mock, key, value)
             self.teams.append(team_mock)
-        
+
         self.org_mock.get_teams.return_value = self.teams
         if self.teams:
             self.org_mock.get_team_by_slug.return_value = self.teams[0]
-        
+
         return self
-    
-    def with_users(self, usernames: List[str]) -> 'MockGitHubBuilder':
+
+    def with_users(self, usernames: List[str]) -> "MockGitHubBuilder":
         """Add user mocks."""
+
         def mock_get_user(username):
             user_mock = Mock()
             user_mock.login = username
             return user_mock
-        
+
         self.github_mock.return_value.get_user.side_effect = mock_get_user
         return self
-    
+
     def build(self) -> Mock:
         """Return the configured GitHub mock."""
         return self.github_mock
@@ -120,7 +121,7 @@ def default_repo_settings() -> Dict[str, Any]:
         "allow_merge_commit": False,
         "allow_rebase_merge": True,
         "allow_squash_merge": True,
-        "default_branch": "master"
+        "default_branch": "master",
     }
 
 
@@ -130,7 +131,7 @@ def standard_teams() -> List[Dict[str, Any]]:
     return [
         {"name": "architects", "permission": "admin"},
         {"name": "maintainers", "permission": "maintain"},
-        {"name": "developers", "permission": "read"}
+        {"name": "developers", "permission": "read"},
     ]
 
 
@@ -146,5 +147,5 @@ def basic_repo() -> Dict[str, Any]:
         "allow_rebase_merge": True,
         "allow_squash_merge": True,
         "default_branch": "master",
-        "homepage": None
+        "homepage": None,
     }
