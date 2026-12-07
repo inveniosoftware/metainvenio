@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 CERN.
+# SPDX-License-Identifier: MIT
+
+# Test organization: try changes to the rules here first. See the README.
+# The defaults must be the same as in orgs/inveniosoftware.
+org: inveniosoftware-test
+
+organization:
+  teams:
+    core-maintainers: All-repository maintain
+    architects: All-repository admin
+
+# Applied to every repository. A repository can override any of these keys.
+defaults:
+  default_branch: [master, main]
+
+  settings:
+    # Features
+    has_wiki: false
+    has_sponsorships: false
+    has_discussions: false
+    has_issues: true
+    has_projects: true
+    has_pull_requests: true
+    pull_request_creation_policy: all # or collaborators_only
+
+    # Pull requests
+    allow_merge_commit: false
+    allow_squash_merge: true
+    # "Pull request title and commit details"
+    squash_merge_commit_title: PR_TITLE
+    squash_merge_commit_message: COMMIT_MESSAGES
+    allow_rebase_merge: true
+    allow_update_branch: true
+    allow_auto_merge: false
+    delete_branch_on_merge: false
+
+    # Commits
+    web_commit_signoff_required: false
+
+  # Free in public repositories.
+  security:
+    secret_scanning: true # needed by push protection
+    secret_scanning_push_protection: true
+    private_vulnerability_reporting: true
+
+  # Who needs approval to run workflows from a fork.
+  fork_pr_approval: first_time_contributors
+
+  # No merge commits and no force pushes. Only maintainers and admins can create or
+  # delete these branches.
+  protected_branches:
+    - "~DEFAULT_BRANCH"
+    - refs/heads/maint-*
+
+  # Only maintainers and admins can create, move or delete tags.
+  protected_tags: ["~ALL"]
+
+repositories:
+  invenio-test1: {}
+  invenio-test2: {}
