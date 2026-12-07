@@ -1,399 +1,128 @@
-"""Tests for GitHub client."""
+"""Tests for the GitHub API layer."""
+
+import logging
+from typing import Any
 
 import pytest
 import requests
-from unittest.mock import Mock, patch
 
-from metainvenio.github_client import GitHubClient
+from metainvenio.github_client import GitHubClient, GitHubError, ReadOnlyError
+from tests.conftest import FakeGitHub
 
 
-class TestGitHubClient:
-    """Test cases for GitHubClient."""
+class Scripted(requests.Session):
+    """A session that returns the given responses in order."""
 
-    def test_init(self) -> None:
-        """Test GitHubClient initialization."""
-        client = GitHubClient("fake_token", "testorg")
-        assert client.token == "fake_token"
-        assert client.org_name == "testorg"
-        assert client.dry_run == False
-        assert client.base_url == "https://api.github.com"
-        assert "Authorization" in client.headers
-        assert client.headers["Authorization"] == "token fake_token"
+    def __init__(self, *responses: tuple[int, dict[str, str]] | Exception) -> None:
+        """Store the responses, as status and headers."""
+        super().__init__()
+        self.responses = list(responses)
 
-    def test_init_with_dry_run(self) -> None:
-        """Test GitHubClient initialization with dry_run mode."""
-        client = GitHubClient("fake_token", "testorg", dry_run=True)
-        assert client.token == "fake_token"
-        assert client.org_name == "testorg"
-        assert client.dry_run == True
+    def request(self, *args: Any, **kwargs: Any) -> requests.Response:
+        """Return the next response."""
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        response = requests.Response()
+        response.status_code = item[0]
+        response.headers.update(item[1])
+        response._content = b'{"approval_policy": "p", "message": "m", "errors": ["e"]}'
+        return response
 
-    @patch("metainvenio.github_client.requests.request")
-    def test_make_request_success(self, mock_request) -> None:
-        """Test successful API request."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_response.json.return_value = {"test": "data"}
-        mock_request.return_value = mock_response
 
-        client = GitHubClient("fake_token", "testorg")
-        response = client._make_request("GET", "/test/endpoint")
+def test_lists_are_read_completely(github: FakeGitHub) -> None:
+    """Both REST and GraphQL lists follow the pages."""
+    github.page_size = 2
+    for i in range(5):
+        github.add_repo(f"extra-{i}")
+    github.repos["repo-a"]["collaborators"] = {f"u{i}": "push" for i in range(5)}
+    client = GitHubClient("t", "testorg", session=github)
+    assert len(client.get_repositories()) == 7
+    assert len(client.get_collaborators("repo-a")) == 5
 
-        mock_request.assert_called_once_with(
-            "GET", "https://api.github.com/test/endpoint", headers=client.headers
-        )
-        assert response == mock_response
 
-    @patch("metainvenio.github_client.requests.request")
-    def test_make_request_failure(self, mock_request) -> None:
-        """Test API request failure."""
-        mock_response = Mock()
-        mock_response.ok = False
-        mock_response.status_code = 404
-        mock_response.text = "Not Found"
-        mock_request.return_value = mock_response
+def test_read_only_client_refuses_every_write(github: FakeGitHub) -> None:
+    """Nothing is sent, for REST and GraphQL."""
+    client = GitHubClient("t", "testorg", session=github)
+    for write in (
+        lambda: client.update_settings("repo-a", "ID", {"has_wiki": False}),
+        lambda: client.update_settings("repo-a", "ID", {"has_discussions": False}),
+        lambda: client.set_fork_pr_approval("repo-a", "x"),
+        lambda: client.create_ruleset("repo-a", {}),
+        lambda: client.update_ruleset("repo-a", 1, {}),
+    ):
+        with pytest.raises(ReadOnlyError):
+            write()
+    assert github.writes == []
 
-        client = GitHubClient("fake_token", "testorg")
 
-        with pytest.raises(Exception) as exc_info:
-            client._make_request("GET", "/test/endpoint")
+def test_waits_when_rate_limited(sleeps: list[float]) -> None:
+    """GitHub says how long to wait, also for writes."""
+    session = Scripted((403, {"Retry-After": "7"}), (204, {}))
+    client = GitHubClient("t", "o", read_only=False, session=session)
+    client.set_fork_pr_approval("r", "p")
+    assert sleeps == [7]
 
-        assert "GitHub API request failed" in str(exc_info.value)
-        assert "404" in str(exc_info.value)
 
-    def test_make_request_dry_run_write_operation(self) -> None:
-        """Test write operations in dry-run mode raise DryRunSkipped."""
-        from metainvenio.exceptions import DryRunSkipped
+def test_waits_when_there_are_too_many_requests(
+    sleeps: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GitHub does not always say how long to wait."""
+    session = Scripted((403, {}), (200, {}))
+    text = property(lambda self: "You have exceeded a secondary rate limit")
+    monkeypatch.setattr(requests.Response, "text", text)
+    assert GitHubClient("t", "o", session=session).get_fork_pr_approval("r") == "p"
+    assert sleeps == [60]
 
-        client = GitHubClient("fake_token", "testorg", dry_run=True)
 
-        # In dry-run mode, write operations should raise DryRunSkipped
-        with pytest.raises(DryRunSkipped) as exc_info:
-            client._make_request("POST", "/test/endpoint", json={"test": "data"})
+def test_gives_up_when_the_wait_is_too_long(sleeps: list[float]) -> None:
+    """An hour-long wait is an error."""
+    headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "99999999999"}
+    client = GitHubClient("t", "o", session=Scripted((403, headers)))
+    with pytest.raises(GitHubError, match="403"):
+        client.get_fork_pr_approval("r")
+    assert sleeps == []
 
-        assert "POST" in str(exc_info.value)
-        assert "/test/endpoint" in str(exc_info.value)
 
-    @patch("metainvenio.github_client.requests.request")
-    def test_make_request_dry_run_read_operation(self, mock_request) -> None:
-        """Test read operations work normally in dry-run mode."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_response.json.return_value = {"test": "data"}
-        mock_request.return_value = mock_response
+def test_retries_failed_reads() -> None:
+    """Server and connection errors are retried."""
+    session = Scripted((502, {}), requests.ConnectionError("x"), (200, {}))
+    assert GitHubClient("t", "o", session=session).get_fork_pr_approval("r") == "p"
 
-        client = GitHubClient("fake_token", "testorg", dry_run=True)
 
-        # In dry-run mode, read operations should still execute
-        response = client._make_request("GET", "/test/endpoint")
+@pytest.mark.parametrize("failure", [(502, {}), requests.ConnectionError("x")])
+def test_does_not_retry_failed_writes(failure: Any) -> None:
+    """The change may have been applied already."""
+    session = Scripted(failure, (201, {}))
+    client = GitHubClient("t", "o", read_only=False, session=session)
+    with pytest.raises(GitHubError):
+        client.create_ruleset("r", {})
+    assert len(session.responses) == 1
 
-        # Should make actual request
-        mock_request.assert_called_once()
-        assert response.json() == {"test": "data"}
 
-    @patch("metainvenio.github_client.requests.request")
-    def test_get_organization_teams(self, mock_request) -> None:
-        """Test getting organization teams."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_response.json.return_value = [
-            {"name": "architects", "permission": "admin"},
-            {"name": "maintainers", "permission": "maintain"},
-            {"name": "developers"},  # Test default permission
-        ]
-        mock_request.return_value = mock_response
+def test_error_has_the_details() -> None:
+    """The validation errors of GitHub are shown."""
+    client = GitHubClient("t", "o", session=Scripted((422, {})))
+    with pytest.raises(GitHubError, match=r"422: m \['e'\]"):
+        client.get_fork_pr_approval("r")
 
-        client = GitHubClient("fake_token", "testorg")
-        teams = client.get_organization_teams()
 
-        expected = [
-            {"name": "architects", "permission": "admin"},
-            {"name": "maintainers", "permission": "maintain"},
-            {"name": "developers", "permission": "read"},
-        ]
-        assert teams == expected
-        mock_request.assert_called_once_with(
-            "GET", "https://api.github.com/orgs/testorg/teams", headers=client.headers
-        )
+def test_graphql_errors_are_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GraphQL reports errors with a successful status."""
+    response = requests.Response()
+    response.status_code = 200
+    response._content = b'{"data": null, "errors": [{"message": "denied"}]}'
+    session = requests.Session()
+    monkeypatch.setattr(session, "request", lambda *a, **k: response)
+    with pytest.raises(GitHubError, match="denied"):
+        GitHubClient("t", "o", session=session).get_repositories()
 
-    @patch("metainvenio.github_client.requests.request")
-    def test_get_organization_repositories(self, mock_request) -> None:
-        """Test getting organization repositories."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_response.json.return_value = [
-            {
-                "name": "repo1",
-                "description": "Test repo 1",
-                "has_issues": True,
-                "has_wiki": False,
-                "allow_merge_commit": True,
-                "allow_rebase_merge": True,
-                "allow_squash_merge": False,
-                "default_branch": "main",
-                "homepage": "https://repo1.example.com",
-            },
-            {
-                "name": "repo2",
-                "description": "Test repo 2",
-                "has_issues": False,
-                "has_wiki": True,
-                "allow_merge_commit": False,
-                "allow_rebase_merge": True,
-                "allow_squash_merge": True,
-                "default_branch": "master",
-                "homepage": "https://repo2.example.com",
-            },
-        ]
-        mock_request.return_value = mock_response
 
-        client = GitHubClient("fake_token", "testorg")
-        repos = client.get_organization_repositories()
-
-        expected = [
-            {
-                "name": "repo1",
-                "description": "Test repo 1",
-                "has_issues": True,
-                "has_wiki": False,
-                "allow_merge_commit": True,
-                "allow_rebase_merge": True,
-                "allow_squash_merge": False,
-                "default_branch": "main",
-                "homepage": "https://repo1.example.com",
-            },
-            {
-                "name": "repo2",
-                "description": "Test repo 2",
-                "has_issues": False,
-                "has_wiki": True,
-                "allow_merge_commit": False,
-                "allow_rebase_merge": True,
-                "allow_squash_merge": True,
-                "default_branch": "master",
-                "homepage": "https://repo2.example.com",
-            },
-        ]
-        assert repos == expected
-        mock_request.assert_called_once_with(
-            "GET",
-            "https://api.github.com/orgs/testorg/repos",
-            headers=client.headers,
-            params={"per_page": 100},
-        )
-
-    @patch("metainvenio.github_client.requests.request")
-    def test_get_repository_settings(self, mock_request) -> None:
-        """Test getting repository settings."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_response.json.return_value = {
-            "name": "testrepo",
-            "description": "Test repo",
-            "has_issues": True,
-            "has_wiki": False,
-            "allow_merge_commit": True,
-            "allow_rebase_merge": True,
-            "allow_squash_merge": False,
-            "default_branch": "main",
-            "homepage": "https://example.com",
-        }
-        mock_request.return_value = mock_response
-
-        client = GitHubClient("fake_token", "testorg")
-        settings = client.get_repository_settings("testrepo")
-
-        expected = {
-            "description": "Test repo",
-            "has_issues": True,
-            "has_wiki": False,
-            "allow_merge_commit": True,
-            "allow_rebase_merge": True,
-            "allow_squash_merge": False,
-            "default_branch": "main",
-            "homepage": "https://example.com",
-        }
-        assert settings == expected
-
-    @patch("metainvenio.github_client.requests.request")
-    def test_update_repository_settings(self, mock_request) -> None:
-        """Test updating repository settings."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_request.return_value = mock_response
-
-        client = GitHubClient("fake_token", "testorg")
-        settings = {
-            "description": "Updated description",
-            "has_issues": False,
-            "has_wiki": True,
-        }
-        client.update_repository_settings("testrepo", settings)
-
-        mock_request.assert_called_once_with(
-            "PATCH",
-            "https://api.github.com/repos/testorg/testrepo",
-            headers=client.headers,
-            json=settings,
-        )
-
-    @patch("metainvenio.github_client.requests.request")
-    def test_set_repository_team_access(self, mock_request) -> None:
-        """Test setting repository team access."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_request.return_value = mock_response
-
-        client = GitHubClient("fake_token", "testorg")
-        client.set_repository_team_access("testrepo", "architects", "admin")
-
-        mock_request.assert_called_once_with(
-            "PUT",
-            "https://api.github.com/orgs/testorg/teams/architects/repos/testorg/testrepo",
-            headers=client.headers,
-            json={"permission": "admin"},
-        )
-
-    @patch("metainvenio.github_client.requests.request")
-    def test_add_repository_collaborator(self, mock_request) -> None:
-        """Test adding repository collaborator."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_request.return_value = mock_response
-
-        client = GitHubClient("fake_token", "testorg")
-        client.add_repository_collaborator("testrepo", "username", "maintain")
-
-        mock_request.assert_called_once_with(
-            "PUT",
-            "https://api.github.com/repos/testorg/testrepo/collaborators/username",
-            headers=client.headers,
-            json={"permission": "maintain"},
-        )
-
-    @patch("metainvenio.github_client.requests.request")
-    def test_get_branch_protection(self, mock_request) -> None:
-        """Test getting branch protection rules."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_response.json.return_value = {
-            "required_status_checks": None,
-            "enforce_admins": {"enabled": True},
-            "required_pull_request_reviews": None,
-            "restrictions": None,
-        }
-        mock_request.return_value = mock_response
-
-        client = GitHubClient("fake_token", "testorg")
-        protection = client.get_branch_protection("testrepo", "main")
-
-        assert protection is not None
-        assert protection["enforce_admins"] == {"enabled": True}
-
-    @patch("metainvenio.github_client.requests.request")
-    def test_get_branch_protection_none(self, mock_request) -> None:
-        """Test getting branch protection when not protected."""
-        mock_response = Mock()
-        mock_response.ok = False
-        mock_request.return_value = mock_response
-
-        client = GitHubClient("fake_token", "testorg")
-        protection = client.get_branch_protection("testrepo", "main")
-
-        assert protection is None
-
-    @patch("metainvenio.github_client.requests.request")
-    def test_set_branch_protection(self, mock_request) -> None:
-        """Test setting branch protection rules."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_request.return_value = mock_response
-
-        client = GitHubClient("fake_token", "testorg")
-        protection_config = {
-            "required_status_checks": None,
-            "enforce_admins": True,
-            "required_pull_request_reviews": {"required_approving_review_count": 1},
-            "restrictions": None,
-        }
-        client.set_branch_protection("testrepo", "main", protection_config)
-
-        mock_request.assert_called_once_with(
-            "PUT",
-            "https://api.github.com/repos/testorg/testrepo/branches/main/protection",
-            headers=client.headers,
-            json=protection_config,
-        )
-
-    @patch("metainvenio.github_client.requests.request")
-    def test_get_tag_protection(self, mock_request) -> None:
-        """Test getting tag protection rules."""
-        mock_response = Mock()
-        mock_response.ok = True
-        mock_response.json.return_value = [
-            {
-                "id": 1,
-                "name": "Tag Protection",
-                "target": "tag",
-                "enforcement": "active",
-                "bypass_actors": [
-                    {"actor_id": 123, "actor_type": "Team", "bypass_mode": "always"}
-                ],
-            }
-        ]
-        mock_request.return_value = mock_response
-
-        # Mock the team lookup
-        mock_team_response = Mock()
-        mock_team_response.ok = True
-        mock_team_response.json.return_value = {"id": 123, "slug": "maintainers"}
-
-        with patch(
-            "metainvenio.github_client.requests.request",
-            side_effect=[mock_response, mock_team_response],
-        ):
-            client = GitHubClient("fake_token", "testorg")
-            protections = client.get_tag_protection("testrepo")
-
-        assert len(protections) == 1
-        assert protections[0]["pattern"] == "*"
-        assert "maintainers" in protections[0]["restrictions"]["teams"]
-
-    @patch("metainvenio.github_client.requests.request")
-    def test_create_tag_protection(self, mock_request) -> None:
-        """Test creating tag protection rule."""
-        # Mock team lookup response
-        mock_team_response = Mock()
-        mock_team_response.ok = True
-        mock_team_response.json.return_value = {
-            "id": 123,
-            "name": "maintainers",
-            "slug": "maintainers",
-        }
-
-        # Mock ruleset creation response
-        mock_create_response = Mock()
-        mock_create_response.ok = True
-
-        mock_request.side_effect = [mock_team_response, mock_create_response]
-
-        client = GitHubClient("fake_token", "testorg")
-        protection_config = {
-            "pattern": "*",
-            "required_status_checks": None,
-            "required_pull_request_reviews": None,
-            "restrictions": {"teams": ["maintainers"], "users": []},
-        }
-        client.create_tag_protection("testrepo", protection_config)
-
-        # Verify team lookup was called
-        assert mock_request.call_count == 2
-        team_call = mock_request.call_args_list[0]
-        assert team_call[0][0] == "GET"
-        assert "teams/maintainers" in team_call[0][1]
-
-        # Verify ruleset creation was called
-        create_call = mock_request.call_args_list[1]
-        assert create_call[0][0] == "POST"
-        assert "rulesets" in create_call[0][1]
-        assert "bypass_actors" in create_call[1]["json"]
-        assert create_call[1]["json"]["bypass_actors"][0]["actor_id"] == 123
+def test_token_is_never_logged(
+    github: FakeGitHub, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Debug logs have the requests without the headers."""
+    caplog.set_level(logging.DEBUG)
+    GitHubClient("secret", "testorg", session=github).get_collaborators("repo-a")
+    assert "collaborators" in caplog.text
+    assert "secret" not in caplog.text

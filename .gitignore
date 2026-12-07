@@ -166,3 +166,23 @@ cython_debug/
 
 # uv
 .uv/
+
+# Migration from the classic branch protections
+branch-protections-backup.*
+access-review.txt
+access-decisions.yaml
+teams-backup-*.json
+teams-review.txt
+pull-requests-to-check.md
+
+# One-off migration scripts, kept locally for history
+scripts/
+tests/test_clean_up_access.py
+tests/test_delete_teams.py
+tests/test_migrate_branch_protections.py
+tests/test_rename_rulesets.py
+
+# Written by the tool, kept locally as the history
+orgs/*/state.json
+orgs/*/CHANGELOG.md
+orgs/*/REPORT.md

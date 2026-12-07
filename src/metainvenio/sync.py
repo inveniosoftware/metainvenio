@@ -1,416 +1,188 @@
-"""Business logic layer for synchronizing GitHub organizations and repositories."""
+"""Business logic: monitor the organization, and apply the rules to it."""
 
-import logging
-from typing import Any, Dict, List
+import copy
+from collections.abc import Collection, Iterator
+from dataclasses import dataclass
+from itertools import groupby
+from pathlib import Path
 
-import yaml
+from metainvenio.config import Config, load_config
+from metainvenio.github_client import GitHubClient, GitHubError
+from metainvenio.history import History
+from metainvenio.policy import Finding, Kind, evaluate, expected_rulesets
+from metainvenio.progress import Progress, silent
+from metainvenio.report import render_report
+from metainvenio.snapshot import Observation, observe
+from metainvenio.two_factor import WeakAccount, find_weak_accounts
 
-from metainvenio.exceptions import DryRunSkipped
-from metainvenio.github_client import GitHubClient
+
+@dataclass
+class Plan:
+    """What was read from GitHub, and what does not follow the rules."""
+
+    observation: Observation
+    findings: list[Finding]
+
+    @property
+    def fixes(self) -> list[Finding]:
+        """Return the findings that can be fixed."""
+        return [f for f in self.findings if f.kind is Kind.FIX]
+
+
+@dataclass
+class MonitorResult:
+    """The outcome of a monitoring run."""
+
+    report: str
+    changes: list[str]
+    needs_attention: bool
 
 
 class Synchronizer:
-    """Main business logic class for synchronizing GitHub organization configuration."""
+    """Operations on one organization, given its configuration file."""
 
     def __init__(
-        self, config_path: str, github_token: str, dry_run: bool = True
-    ) -> None:
-        """Initialize the sync manager.
-
-        Args:
-            config_path: Path to the repositories.yaml configuration file
-            github_token: GitHub API token
-            dry_run: If True, only show what would be changed without applying
-        """
-        self.config_path = config_path
-        self.github_token = github_token
-        self.dry_run = dry_run
-        self.config = self._load_config()
-        self._validate_config(self.config)
-
-        # Extract organization name (assumes single org for now)
-        self.org_name = list(self.config["orgs"].keys())[0]
-        self.github_client = GitHubClient(github_token, self.org_name, dry_run)
-
-        # Set up logger
-        self.logger = logging.getLogger(__name__)
-
-    def sync_all(self) -> None:
-        """Synchronize all teams and repositories according to configuration."""
-        self.sync_teams()
-        self.sync_repositories()
-
-    def sync_teams(self) -> None:
-        """Synchronize organization teams with configuration."""
-        org_config = self.config["orgs"][self.org_name]
-        expected_teams = org_config.get("teams", [])
-
-        # Get current teams from GitHub
-        github_teams = self.github_client.get_organization_teams()
-        github_team_names = [team["name"] for team in github_teams]
-
-        # Check for missing teams
-        for team_name in expected_teams:
-            if team_name not in github_team_names:
-                self.logger.warning(
-                    "Team '%s' not found in GitHub organization '%s'",
-                    team_name,
-                    self.org_name,
-                )
-
-        # Check for extra teams
-        for github_team in github_teams:
-            if github_team["name"] not in expected_teams:
-                self.logger.warning(
-                    "Team '%s' found in GitHub but not in configuration",
-                    github_team["name"],
-                )
-
-    def sync_repositories(self) -> None:
-        """Synchronize all repositories settings and permissions."""
-        org_config = self.config["orgs"][self.org_name]
-        expected_repos = org_config.get("repositories", {})
-
-        # Get current repositories from GitHub
-        github_repos = self.github_client.get_organization_repositories()
-        github_repo_names = [repo["name"] for repo in github_repos]
-
-        # Default settings
-        default_settings = {
-            "has_issues": True,
-            "has_wiki": False,
-            "allow_merge_commit": False,
-            "allow_rebase_merge": True,
-            "allow_squash_merge": True,
-            "default_branch": "master",
-        }
-
-        # Sync each expected repository
-        for repo_name, repo_config in expected_repos.items():
-            if repo_name not in github_repo_names:
-                self.logger.warning(
-                    "Repository '%s' not found in GitHub organization '%s'",
-                    repo_name,
-                    self.org_name,
-                )
-                continue
-
-            self._sync_repository_settings(repo_name, repo_config, default_settings)
-            self._sync_repository_teams(repo_name, org_config.get("teams", []))
-            self._sync_repository_collaborators(repo_name, repo_config)
-            self._sync_repository_branch_protection(
-                repo_name, repo_config, default_settings
-            )
-            self._sync_repository_tag_protection(repo_name, repo_config)
-
-        # Check for extra repositories
-        for github_repo in github_repos:
-            if github_repo["name"] not in expected_repos:
-                self.logger.warning(
-                    "Repository '%s' found in GitHub but not in configuration",
-                    github_repo["name"],
-                )
-
-    def _load_config(self) -> Dict[str, Any]:
-        """Load and parse the repositories.yaml configuration file.
-
-        Returns:
-            Parsed configuration dictionary
-        """
-        with open(self.config_path, "r") as f:
-            return yaml.safe_load(f)
-
-    def _validate_config(self, config: Dict[str, Any]) -> None:
-        """Validate the configuration file structure.
-
-        Args:
-            config: Parsed configuration dictionary
-
-        Raises:
-            ValueError: If configuration is invalid
-        """
-        if "orgs" not in config:
-            raise ValueError("Configuration must contain 'orgs' key")
-
-        if not isinstance(config["orgs"], dict):
-            raise ValueError("'orgs' must be a dictionary")
-
-        if len(config["orgs"]) == 0:
-            raise ValueError("At least one organization must be specified")
-
-        # For now, we only support single organization
-        if len(config["orgs"]) > 1:
-            raise ValueError("Multiple organizations not yet supported")
-
-    def _sync_repository_settings(
         self,
-        repo_name: str,
-        repo_config: Dict[str, Any],
-        default_settings: Dict[str, Any],
+        config_path: Path,
+        token: str,
+        client: GitHubClient | None = None,
+        progress: Progress = silent,
     ) -> None:
-        """Sync repository settings.
+        """Load the configuration. Nothing can be changed until ``apply``.
 
         Args:
-            repo_name: Name of the repository
-            repo_config: Repository configuration from YAML
-            default_settings: Default repository settings
+            config_path: Path to the configuration. The state, the changelog and the
+                report are stored in the same folder.
+            token: GitHub API token.
+            client: GitHub client to use, for testing.
+            progress: Called during the long operations.
         """
-        # Merge default settings with repo-specific overrides
-        expected_settings = default_settings.copy()
-        for key in default_settings.keys():
-            if key in repo_config:
-                expected_settings[key] = repo_config[key]
+        self.config: Config = load_config(config_path)
+        self.directory = config_path.resolve().parent
+        self.history = History(self.directory, self.config.org)
+        self.progress = progress
+        self.client = client or GitHubClient(token, self.config.org)
 
-        # Add description
-        if "description" in repo_config:
-            expected_settings["description"] = repo_config["description"]
+    def monitor(self) -> MonitorResult:
+        """Update the state, the changelog and the report. Never changes GitHub."""
+        observation = observe(self.client, self.config, progress=self.progress)
+        self.history.complete(observation)
+        findings = evaluate(self.config, observation)
+        changes = self.history.record(observation, "detected on GitHub")
 
-        # Add homepage URL - default to ReadTheDocs URL unless overridden
-        if "url" in repo_config:
-            expected_settings["homepage"] = repo_config["url"]
-        else:
-            expected_settings["homepage"] = f"https://{repo_name}.readthedocs.io"
-
-        # Get current settings
-        current_settings = self.github_client.get_repository_settings(repo_name)
-
-        # Check what needs to be updated
-        updates = {}
-        for key, expected_value in expected_settings.items():
-            if key in current_settings and current_settings[key] != expected_value:
-                updates[key] = expected_value
-
-        if updates:
-            try:
-                self.logger.info(
-                    "Updating repository '%s' settings: %s", repo_name, updates
-                )
-                self.github_client.update_repository_settings(repo_name, updates)
-            except DryRunSkipped as e:
-                self.logger.info(
-                    "[DRY-RUN] Would update repository '%s' settings: %s",
-                    repo_name,
-                    updates,
-                )
-                self.logger.debug(
-                    "DryRunSkipped: %s %s with payload: %s",
-                    e.operation,
-                    e.endpoint,
-                    e.payload,
-                )
-
-    def _sync_repository_teams(self, repo_name: str, expected_teams: List[str]) -> None:
-        """Sync repository team access.
-
-        Args:
-            repo_name: Name of the repository
-            expected_teams: List of expected team names
-        """
-        # Get current teams
-        current_teams = self.github_client.get_repository_teams(repo_name)
-        current_team_names = [team["name"] for team in current_teams]
-
-        # Expected team permissions
-        team_permissions = {
-            "architects": "admin",
-            "maintainers": "maintain",
-            "developers": "read",
-        }
-
-        # Add missing teams
-        for team_name in expected_teams:
-            if team_name not in current_team_names:
-                permission = team_permissions.get(team_name, "read")
-                try:
-                    self.logger.info(
-                        "Adding team '%s' to repository '%s' with '%s' permission",
-                        team_name,
-                        repo_name,
-                        permission,
-                    )
-                    self.github_client.set_repository_team_access(
-                        repo_name, team_name, permission
-                    )
-                except DryRunSkipped as e:
-                    self.logger.info(
-                        "[DRY-RUN] Would add team '%s' to repository '%s' with '%s' permission",
-                        team_name,
-                        repo_name,
-                        permission,
-                    )
-                    self.logger.debug(
-                        "DryRunSkipped: %s %s with payload: %s",
-                        e.operation,
-                        e.endpoint,
-                        e.payload,
-                    )
-
-        # Check for extra teams (warn only)
-        for current_team in current_teams:
-            if current_team["name"] not in expected_teams:
-                self.logger.warning(
-                    "Repository '%s' has extra team '%s' with '%s' permission",
-                    repo_name,
-                    current_team["name"],
-                    current_team["permission"],
-                )
-
-    def _sync_repository_collaborators(
-        self, repo_name: str, repo_config: Dict[str, Any]
-    ) -> None:
-        """Sync repository individual collaborators.
-
-        Args:
-            repo_name: Name of the repository
-            repo_config: Repository configuration from YAML
-        """
-        expected_maintainers = repo_config.get("maintainers", [])
-
-        # Get current collaborators
-        current_collaborators = self.github_client.get_repository_collaborators(
-            repo_name
+        report = render_report(
+            self.config.org, findings, observation.errors, links=True
         )
-        current_maintainer_logins = [
-            collab["login"]
-            for collab in current_collaborators
-            if collab.get("permissions", {}).get("maintain", False)
+        (self.directory / "REPORT.md").write_text(report, encoding="utf-8")
+        return MonitorResult(report, changes, bool(findings or observation.errors))
+
+    def discover(self) -> list[str]:
+        """Return the active public repositories that are not in the configuration."""
+        known = self.config.repositories.keys() | self.config.ignore
+        return [
+            repo["name"]
+            for repo in self.client.get_repositories()
+            if not repo["isArchived"] and repo["name"] not in known
         ]
 
-        # Add missing maintainers
-        for maintainer in expected_maintainers:
-            if maintainer not in current_maintainer_logins:
-                try:
-                    self.logger.info(
-                        "Adding '%s' as maintainer to repository '%s'",
-                        maintainer,
-                        repo_name,
-                    )
-                    self.github_client.add_repository_collaborator(
-                        repo_name, maintainer, "maintain"
-                    )
-                except DryRunSkipped as e:
-                    self.logger.info(
-                        "[DRY-RUN] Would add '%s' as maintainer to repository '%s'",
-                        maintainer,
-                        repo_name,
-                    )
-                    self.logger.debug(
-                        "DryRunSkipped: %s %s with payload: %s",
-                        e.operation,
-                        e.endpoint,
-                        e.payload,
-                    )
+    def check_2fa(self) -> list[WeakAccount]:
+        """Return who has powers without a secure two-factor authentication."""
+        return find_weak_accounts(self.client, self.progress)
 
-    def _sync_repository_branch_protection(
-        self,
-        repo_name: str,
-        repo_config: Dict[str, Any],
-        default_settings: Dict[str, Any],
-    ) -> None:
-        """Sync repository branch protection rules.
+    def plan(self, only: Collection[str] = ()) -> Plan:
+        """Return what would change, without writing anything anywhere.
+
+        Last known values are not used here: changes must rely on fresh data.
+        """
+        if unknown := set(only) - self.config.repositories.keys():
+            raise ValueError(f"Not in the configuration: {', '.join(sorted(unknown))}")
+        observation = observe(self.client, self.config, only, self.progress)
+        findings = evaluate(self.config, observation, only)
+        return Plan(observation, findings)
+
+    def apply(self, plan: Plan, only: Collection[str] = ()) -> list[str]:
+        """Apply a plan, and log it in the changelog.
 
         Args:
-            repo_name: Name of the repository
-            repo_config: Repository configuration from YAML
-            default_settings: Default settings including default_branch
+            plan: Result of ``plan``, already approved.
+            only: The repositories given to ``plan``.
+
+        Returns:
+            The errors. One failure does not stop the other changes.
         """
-        branches_to_protect = repo_config.get("branches", [])
-        if not branches_to_protect:
-            return
+        author = self.client.get_viewer()
+        # First log what others did, to keep it separate from what is done here.
+        self._record(plan.observation, "detected on GitHub", only)
 
-        # Expected protection configuration
-        expected_protection = {
-            "required_pull_request_reviews": {"required_approving_review_count": 1},
-            "enforce_admins": True,
-            "required_status_checks": None,
-            "restrictions": None,
-        }
+        errors = []
+        self.client.read_only = False
+        try:
+            for finding, error in self._apply_fixes(plan):
+                errors.append(f"{finding.target}: {finding.key}: {error}")
+        finally:
+            self.client.read_only = True
+            after = observe(self.client, self.config, only, self.progress)
+            self._record(after, f"applied by @{author} with metainvenio", only)
+        return errors
 
-        for branch_name in branches_to_protect:
-            current_protection = self.github_client.get_branch_protection(
-                repo_name, branch_name
-            )
-
-            if current_protection != expected_protection:
-                try:
-                    self.logger.info(
-                        "Updating branch protection for '%s' in repository '%s'",
-                        branch_name,
-                        repo_name,
-                    )
-                    self.github_client.set_branch_protection(
-                        repo_name, branch_name, expected_protection
-                    )
-                except DryRunSkipped as e:
-                    self.logger.info(
-                        "[DRY-RUN] Would update branch protection for '%s' in repository '%s'",
-                        branch_name,
-                        repo_name,
-                    )
-                    self.logger.debug(
-                        "DryRunSkipped: %s %s with payload: %s",
-                        e.operation,
-                        e.endpoint,
-                        e.payload,
-                    )
-
-    def _sync_repository_tag_protection(
-        self, repo_name: str, repo_config: Dict[str, Any]
+    def _record(
+        self, observation: Observation, title: str, only: Collection[str]
     ) -> None:
-        """Sync repository tag protection rules.
+        """Record a copy of an observation, completed with the last known values."""
+        observation = copy.deepcopy(observation)
+        self.history.complete(observation)
+        self.history.record(observation, title, only)
 
-        Args:
-            repo_name: Name of the repository
-            repo_config: Repository configuration from YAML
-        """
-        # Get current tag protection
-        current_tag_protection = self.github_client.get_tag_protection(repo_name)
+    def _apply_fixes(self, plan: Plan) -> Iterator[tuple[Finding, GitHubError]]:
+        """Apply all the fixes, yielding those that failed."""
 
-        # Get individual maintainers from repository config
-        individual_maintainers = repo_config.get("maintainers", [])
+        # The settings of a repository are changed together, and so is security.
+        def change(fix: Finding) -> tuple[str, ...]:
+            """Identify the change that a fix is part of."""
+            if fix.category in ("setting", "security"):
+                return (fix.target, fix.category)
+            return (fix.target, fix.category, fix.key, str(fix.expected))
 
-        # Expected tag protection: maintainers team + individual repo maintainers can push tags
-        expected_tag_protection = {
-            "pattern": "*",
-            "required_status_checks": None,
-            "required_pull_request_reviews": None,
-            "restrictions": {"teams": ["maintainers"], "users": individual_maintainers},
-        }
-
-        # Check if tag protection exists and matches expected
-        needs_update = True
-        if current_tag_protection:
-            for protection in current_tag_protection:
-                current_teams = protection.get("restrictions", {}).get("teams", [])
-                current_users = protection.get("restrictions", {}).get("users", [])
-                if (
-                    protection.get("pattern") == "*"
-                    and current_teams == ["maintainers"]
-                    and set(current_users) == set(individual_maintainers)
-                ):
-                    needs_update = False
-                    break
-
-        if needs_update:
+        changes = [list(group) for _, group in groupby(plan.fixes, key=change)]
+        for done, fixes in enumerate(changes):
+            self.progress(f"Changing {fixes[0].target}", done, len(changes))
             try:
-                self.logger.info(
-                    "Creating tag protection for repository '%s' (teams: maintainers, users: %s)",
-                    repo_name,
-                    individual_maintainers,
+                self._apply_fix(plan.observation, fixes)
+            except GitHubError as e:
+                yield fixes[0], e
+        self.progress("Changes completed", len(changes), len(changes))
+
+    def _apply_fix(self, observation: Observation, fixes: list[Finding]) -> None:
+        """Apply one fix, or all those of the same kind in one repository."""
+        fix = fixes[0]
+        match fix.category:
+            case "setting":
+                settings = {f.key: f.expected for f in fixes}
+                if "squash_merge_commit_message" in settings:
+                    # GitHub accepts the message only together with the title.
+                    title = "squash_merge_commit_title"
+                    current = observation.repositories[fix.target]["settings"]
+                    settings.setdefault(title, current[title])
+                self.client.update_settings(
+                    fix.target, observation.node_ids[fix.target], settings
                 )
-                # We need to resolve team names to actual team objects for the API
-                self.github_client.create_tag_protection(
-                    repo_name, expected_tag_protection
+            case "security":
+                self.client.update_security(
+                    fix.target, {f.key: f.expected for f in fixes}
                 )
-            except DryRunSkipped as e:
-                self.logger.info(
-                    "[DRY-RUN] Would create tag protection for repository '%s' (teams: maintainers, users: %s)",
-                    repo_name,
-                    individual_maintainers,
+            case "actions":
+                self.client.set_fork_pr_approval(fix.target, fix.expected)
+            case "ruleset":
+                policy = self.config.repositories[fix.target]
+                payload = next(
+                    r for r in expected_rulesets(policy) if r["name"] == fix.key
                 )
-                self.logger.debug(
-                    "DryRunSkipped: %s %s with payload: %s",
-                    e.operation,
-                    e.endpoint,
-                    e.payload,
-                )
+                if fix.current is None:
+                    self.client.create_ruleset(fix.target, payload)
+                else:
+                    rulesets = observation.repositories[fix.target]["rulesets"]
+                    self.client.update_ruleset(
+                        fix.target, rulesets[fix.key]["id"], payload
+                    )
+            case _:
+                raise AssertionError(f"No fix for {fix.category}")

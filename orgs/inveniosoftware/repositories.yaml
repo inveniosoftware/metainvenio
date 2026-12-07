@@ -1,0 +1,232 @@
+# The rules for all the repositories. See the README for how they are used.
+org: inveniosoftware
+
+# Organization-wide roles, with the names shown in the GitHub settings.
+organization:
+  teams:
+    core-maintainers: [All-repository maintain, Security manager]
+    architects: All-repository admin
+  users:
+    ciurana-life: Security manager
+
+# Applied to every repository. A repository can override any of these keys.
+defaults:
+  default_branch: [master, main]
+
+  settings:
+    # Features
+    has_wiki: false
+    has_sponsorships: false
+    has_discussions: false
+    has_issues: true
+    has_projects: true
+    has_pull_requests: true
+    pull_request_creation_policy: all # or collaborators_only
+
+    # Pull requests
+    allow_merge_commit: false
+    allow_squash_merge: true
+    # "Pull request title and commit details"
+    squash_merge_commit_title: PR_TITLE
+    squash_merge_commit_message: COMMIT_MESSAGES
+    allow_rebase_merge: true
+    allow_update_branch: true
+    allow_auto_merge: false
+    delete_branch_on_merge: false
+
+    # Commits
+    web_commit_signoff_required: false
+
+  # Free in public repositories.
+  security:
+    secret_scanning: true # needed by push protection
+    secret_scanning_push_protection: true
+    private_vulnerability_reporting: true
+
+  # Who needs approval to run workflows from a fork.
+  fork_pr_approval: first_time_contributors
+
+  # No merge commits and no force pushes. Only maintainers and admins can create or
+  # delete these branches.
+  protected_branches:
+    - "~DEFAULT_BRANCH"
+    - refs/heads/maint-*
+
+  # Only maintainers and admins can create, move or delete tags.
+  protected_tags: ["~ALL"]
+
+# The repositories to monitor, with their exceptions if any. For example:
+#
+#   invenio-app-rdm: {}
+#   some-repository:
+#     settings:
+#       has_discussions: true
+repositories:
+  .github: {}
+  awesome-invenio: {}
+  babel-edtf: {}
+  base32-lib: {}
+  citeproc-py-styles: {}
+  cookiecutter-invenio-ils:
+    protected_branches: ["~DEFAULT_BRANCH", "refs/heads/*"]
+  cookiecutter-invenio-instance:
+    protected_branches: ["~DEFAULT_BRANCH", "refs/heads/*"]
+  cookiecutter-invenio-module:
+    protected_branches: ["~DEFAULT_BRANCH", "refs/heads/*"]
+  cookiecutter-invenio-rdm: {}
+  counter-robots:
+    protected_tags: [] # a workflow updates the lists and creates the release tag
+  datacite: {}
+  dcxml: {}
+  demo-invenioils: {}
+  demo-inveniordm: {}
+  dictdiffer: {}
+  docker-invenio: {}
+  docker-services-cli: {}
+  docs-invenio-ils: {}
+  docs-invenio-rdm:
+    settings:
+      has_discussions: true
+  docs-invenio-rdm-restapi-example: {}
+  dojson: {}
+  domapping: {}
+  doschema: {}
+  eslint-config-invenio: {}
+  flask-breadcrumbs: {}
+  flask-celeryext: {}
+  flask-collect-invenio: {}
+  flask-iiif: {}
+  flask-kvsession: {}
+  flask-menu: {}
+  Flask-MultiProfiler: {}
+  flask-oauthlib-invenio: {}
+  flask-resources: {}
+  flask-security-fork: {}
+  flask-sitemap: {}
+  flask-webpackext: {}
+  helm-invenio:
+    settings:
+      has_discussions: true
+    protected_tags: [refs/tags/v*] # the release workflow creates the invenio-* tags
+  idutils: {}
+  invenio:
+    settings:
+      has_wiki: true
+    protected_branches:
+      - "~DEFAULT_BRANCH"
+      - refs/heads/maint-*
+      - refs/heads/legacy
+  invenio-access: {}
+  invenio-accessrequests: {}
+  invenio-accounts: {}
+  invenio-admin: {}
+  invenio-administration: {}
+  invenio-app: {}
+  invenio-app-ils: {}
+  invenio-app-rdm: {}
+  invenio-archivematica: {}
+  invenio-assets: {}
+  invenio-audit-logs: {}
+  invenio-banners: {}
+  invenio-base: {}
+  invenio-cache: {}
+  invenio-celery: {}
+  invenio-charts-js: {}
+  invenio-checks: {}
+  invenio-circulation:
+    settings:
+      has_wiki: true
+  invenio-cli: {}
+  invenio-collections: {}
+  invenio-communities: {}
+  invenio-config: {}
+  invenio-db: {}
+  invenio-drafts-resources: {}
+  invenio-exporter: {}
+  invenio-files-processor: {}
+  invenio-files-rest: {}
+  invenio-formatter: {}
+  invenio-github: {}
+  invenio-i18n: {}
+  invenio-iiif: {}
+  invenio-index-migrator: {}
+  invenio-indexer: {}
+  invenio-jobs: {}
+  invenio-jsonschemas: {}
+  invenio-logging: {}
+  invenio-mail: {}
+  invenio-migrator: {}
+  invenio-notifications: {}
+  invenio-notify: {}
+  invenio-oaiharvester: {}
+  invenio-oaiserver: {}
+  invenio-oauth2server: {}
+  invenio-oauthclient: {}
+  invenio-ocfl: {}
+  invenio-openaire: {}
+  invenio-openapi: {}
+  invenio-opendefinition: {}
+  invenio-owncloud: {}
+  invenio-pages: {}
+  invenio-pidrelations: {}
+  invenio-pidstore: {}
+  invenio-preservation-sync: {}
+  invenio-previewer: {}
+  invenio-previewer-ispy: {}
+  invenio-query-parser: {}
+  invenio-queues: {}
+  invenio-rdm-dashboard: {}
+  invenio-rdm-migrator: {}
+  invenio-rdm-records: {}
+  invenio-records: {}
+  invenio-records-files: {}
+  invenio-records-permissions: {}
+  invenio-records-resources: {}
+  invenio-records-rest: {}
+  invenio-records-ui: {}
+  invenio-requests: {}
+  invenio-rest: {}
+  invenio-s3: {}
+  invenio-saml: {}
+  invenio-search: {}
+  invenio-search-ui: {}
+  invenio-sequencegenerator: {}
+  invenio-sipstore: {}
+  invenio-sitemap: {}
+  invenio-software.org: {}
+  invenio-stats:
+    settings:
+      has_wiki: true
+  invenio-swh: {}
+  invenio-theme: {}
+  invenio-userprofiles: {}
+  invenio-users-resources: {}
+  invenio-vcs: {}
+  invenio-vocabularies: {}
+  invenio-webhooks: {}
+  invenio-xrootd: {}
+  inveniordm-py: {}
+  inveniosoftware.org: {}
+  jsonresolver: {}
+  marshmallow-utils: {}
+  metainvenio: {}
+  ocflcore: {}
+  orcha: {}
+  product-rdm:
+    settings:
+      has_discussions: true
+  pynpm: {}
+  pytest-invenio: {}
+  python-client-sword2: {}
+  pywebpack: {}
+  react-invenio-app-ils: {}
+  react-invenio-forms: {}
+  react-searchkit: {}
+  rfcs:
+    settings:
+      has_wiki: true
+  workflows: {}
+  xrootdpyfs: {}
+
+# Repositories to leave alone. Archived ones are always skipped.
+ignore: []
