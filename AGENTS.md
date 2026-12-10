@@ -61,6 +61,8 @@ Each layer uses only the ones below it.
 - A ruleset that restricts updates blocks merging pull requests. Those who can bypass it
   must tick a hidden "bypass rules" checkbox at every merge (December 2026). Do not
   restrict branch updates: write access decides who can merge.
+- Linear history is checked on the whole history of a new branch, merge commits from
+  before the ruleset included: creating a branch fails without a bypass (December 2026).
 - The GitHub Actions app cannot bypass a ruleset: the API refuses it. Deploy keys can.
 - `branchProtectionRules` is empty, not an error, for those who cannot see it. It is read
   apart, so that a token without access can do the rest.

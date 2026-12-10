@@ -22,7 +22,8 @@ MAINTAINERS_AND_ADMINS = [
 ]
 
 # Rulesets are found by name: one renamed on GitHub is created again.
-LINEAR_HISTORY = "Protect branches: no merge commits, no force push"
+LINEAR_HISTORY = "Protect branches: no merge commits"
+NO_FORCE_PUSH = "Protect branches: no force push"
 RESTRICT_PUSHES = "Protect branches: only maintainers push"
 PROTECT_TAGS = "Protect tags: only maintainers"
 
@@ -135,20 +136,24 @@ def evaluate_repository(
 def expected_rulesets(policy: RepoPolicy) -> list[dict[str, Any]]:
     """Return the rulesets that a repository must have, as sent to the API.
 
-    Who bypasses a ruleset bypasses all its rules. Linear history and no force pushes
-    must hold for maintainers too, so they cannot be in the ruleset that lets them push.
+    Who bypasses a ruleset bypasses all its rules. No force pushes must hold for
+    maintainers too, so it cannot be in a ruleset that they bypass.
     """
     rulesets = []
     if policy.protected_branches:
         branches = list(policy.protected_branches)
         rulesets += [
+            # GitHub checks the whole history of a new branch, and old repositories
+            # have merge commits: without bypass, nobody could create a maint-* branch.
+            # Pull requests cannot create merge commits anyway: the setting is off.
             _ruleset(
                 LINEAR_HISTORY,
                 "branch",
                 branches,
-                ["required_linear_history", "non_fast_forward"],
-                [],
+                ["required_linear_history"],
+                MAINTAINERS_AND_ADMINS,
             ),
+            _ruleset(NO_FORCE_PUSH, "branch", branches, ["non_fast_forward"], []),
             # Not "update": every pull request would show as blocked, and maintainers
             # would tick a hidden bypass checkbox. Write access decides who can merge.
             _ruleset(

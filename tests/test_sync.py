@@ -11,6 +11,7 @@ import pytest
 
 from metainvenio.policy import (
     LINEAR_HISTORY,
+    NO_FORCE_PUSH,
     PROTECT_TAGS,
     RESTRICT_PUSHES,
     Finding,
@@ -90,17 +91,21 @@ class TestApply:
         assert finding and finding.kind is Kind.UNKNOWN
 
     def test_rulesets(self, synchronizer: New, github: FakeGitHub) -> None:
-        """Maintainers can push and tag, but cannot skip linear history."""
+        """Maintainers can create branches and tag, but nobody can force push."""
         run(synchronizer)
         rulesets = {r["name"]: r for r in github.repos["repo-a"]["rulesets"].values()}
-        assert rulesets.keys() == {LINEAR_HISTORY, RESTRICT_PUSHES, PROTECT_TAGS}
+        assert rulesets.keys() == {
+            LINEAR_HISTORY,
+            NO_FORCE_PUSH,
+            RESTRICT_PUSHES,
+            PROTECT_TAGS,
+        }
 
-        linear, pushes = rulesets[LINEAR_HISTORY], rulesets[RESTRICT_PUSHES]
-        assert linear["rules"] == [
-            {"type": "required_linear_history"},
-            {"type": "non_fast_forward"},
-        ]
-        assert linear["bypass_actors"] == []
+        linear, force = rulesets[LINEAR_HISTORY], rulesets[NO_FORCE_PUSH]
+        pushes = rulesets[RESTRICT_PUSHES]
+        assert linear["rules"] == [{"type": "required_linear_history"}]
+        assert force["rules"] == [{"type": "non_fast_forward"}]
+        assert force["bypass_actors"] == []
         # Updates are not restricted: GitHub would block merging pull requests.
         assert {r["type"] for r in pushes["rules"]} == {"creation", "deletion"}
         assert {r["type"] for r in rulesets[PROTECT_TAGS]["rules"]} == {
@@ -108,9 +113,10 @@ class TestApply:
             "update",
             "deletion",
         }
-        for ruleset in (pushes, rulesets[PROTECT_TAGS]):
+        # GitHub checks the whole history of a new branch, with its old merge commits.
+        for ruleset in (linear, pushes, rulesets[PROTECT_TAGS]):
             assert [a["actor_id"] for a in ruleset["bypass_actors"]] == [2, 5]
-        for ruleset in (linear, pushes):
+        for ruleset in (linear, force, pushes):
             assert ruleset["conditions"]["ref_name"]["include"] == [
                 "~DEFAULT_BRANCH",
                 "refs/heads/maint-*",
@@ -194,9 +200,9 @@ class TestApply:
         plan = sync.plan()
         github.failures = {"repo-a/rulesets": 422}
         errors = sync.apply(plan)
-        assert len(errors) == 3
+        assert len(errors) == 4
         assert all("422" in e and e.startswith("repo-a") for e in errors)
-        assert len(github.repos["repo-b"]["rulesets"]) == 3
+        assert len(github.repos["repo-b"]["rulesets"]) == 4
         assert sync.client.read_only
 
 

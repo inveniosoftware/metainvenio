@@ -9,6 +9,7 @@ organization:
   teams:
     core-maintainers: [All-repository maintain, Security manager]
     architects: All-repository admin
+    developers: All-repository triage
   users:
     ciurana-life: Security manager
 

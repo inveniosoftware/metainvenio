@@ -32,7 +32,8 @@ The tool never removes people, teams or rulesets.
 
 | Ruleset | Applies to | Rule | Bypassed by |
 |---|---|---|---|
-| `Protect branches: no merge commits, no force push` | default branch, `maint-*` | Linear history, no force pushes | nobody |
+| `Protect branches: no merge commits` | default branch, `maint-*` | Linear history | maintain and admin roles |
+| `Protect branches: no force push` | default branch, `maint-*` | No force pushes | nobody |
 | `Protect branches: only maintainers push` | default branch, `maint-*` | Create, delete | maintain and admin roles |
 | `Protect tags: only maintainers` | all tags | Create, move, delete | maintain and admin roles |
 
@@ -57,7 +58,9 @@ What we chose for `inveniosoftware`, and why. The exact values are in
 | `core-maintainers` maintain and `architects` administer all the repositories, with organization roles | One place to manage access, instead of 100+ repositories |
 | `core-maintainers` are security managers too, plus `ciurana-life`, who is not in the team | They handle the vulnerabilities of all the repositories |
 | No team has direct access to a repository, only single people do | Local maintainers are exceptions, easy to see and review |
-| No `developers` team | Write access is not needed to contribute: pull requests come from forks |
+| All the members are in the `developers` team, with the "All-repository triage" organization role, and no direct access to repositories | They can request reviewers, assign and label issues and pull requests. Write access is not needed to contribute: pull requests come from forks |
+| `developers` is secret, and its notifications are disabled | Mentioning it, or requesting its review, would notify every member |
+| New members are added to `developers` in the invitation | GitHub has no team with all the members |
 | Base permission of the organization: **Read**, not "No permission" | Maintainers can assign issues and pull requests to any member. With "No permission", GitHub does not find them |
 | 2FA is not required, but checked for who has powers | GitHub can require it only from everybody, not only from admins and maintainers |
 
@@ -70,20 +73,22 @@ without any other access.
 
 | Role | Merge pull requests, push to the default and `maint-*` branches | Create or delete `maint-*`, manage tags |
 |---|---|---|
-| Read: every member of the organization | no | no |
+| Read: base permission of the organization | no | no |
+| Triage: `developers`, every member | no | no |
 | Write | yes | no |
 | Maintain: `core-maintainers` | yes | yes |
 | Admin: `architects` | yes | yes |
 
-To let somebody merge in a repository, give them **Write** on it. Nobody can create merge
-commits or force push.
+To let somebody merge in a repository, give them **Write** on it. Nobody can force push.
+Pull requests cannot create merge commits, and only maintainers and admins can push them.
 
 ### Branches and tags
 
 | Decision | Why |
 |---|---|
 | Only maintainers and admins push to, or merge into, the default and `maint-*` branches, because nobody else has write access | Releases are made from them |
-| Linear history, and no force pushes, for admins too | The history is easy to read, and is never rewritten |
+| Linear history, bypassed by maintainers and admins | The history is easy to read. GitHub checks the whole history of a new branch, and old repositories have merge commits: without the bypass, nobody can create a `maint-*` branch there (December 2026) |
+| No force pushes, for admins too | The history is never rewritten |
 | Only maintainers and admins manage tags | Tags are the released versions |
 | No required approvals | We trust the maintainers |
 | Rulesets instead of the classic branch protections | Two systems that add up are confusing |

@@ -11,6 +11,7 @@ import yaml
 from metainvenio.config import ConfigError, load_config
 from metainvenio.policy import (
     LINEAR_HISTORY,
+    NO_FORCE_PUSH,
     PROTECT_TAGS,
     RESTRICT_PUSHES,
     expected_rulesets,
@@ -47,7 +48,11 @@ def test_workflows_can_tag_counter_robots() -> None:
     orgs = Path(__file__).parent.parent / "orgs"
     config = load_config(orgs / "inveniosoftware" / "repositories.yaml")
     rulesets = expected_rulesets(config.repositories["counter-robots"])
-    assert [r["name"] for r in rulesets] == [LINEAR_HISTORY, RESTRICT_PUSHES]
+    assert [r["name"] for r in rulesets] == [
+        LINEAR_HISTORY,
+        NO_FORCE_PUSH,
+        RESTRICT_PUSHES,
+    ]
 
 
 @pytest.mark.parametrize("org", ["inveniosoftware", "inveniosoftware-test"])
